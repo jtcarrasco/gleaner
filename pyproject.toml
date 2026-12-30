@@ -17,6 +17,12 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-qt>=4.4", "pytest-timeout>=2.3"]
 
+[project.scripts]
+gleaner = "gleaner.app:main"
+
+[tool.setuptools.package-data]
+gleaner = ["qml/*", "qml/icons/*"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

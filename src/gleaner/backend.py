@@ -114,17 +114,26 @@ def thumbnail_url(item: dict, html: str, link: str) -> str:
     return ""
 
 
+# Laying out a multi-megabyte text would freeze the window.
+MAX_HTML_CHARS = 1_000_000
+MAX_TEXT_CHARS = 100_000
+CUT_NOTE = "\n\n[This article is very long and was cut here. Open it in the browser to read the rest.]"
+
+
 def html_to_text(fragment: str) -> str:
     """Article summaries arrive as HTML; the app shows plain text."""
     if not fragment:
         return ""
     parser = _TextExtractor()
-    parser.feed(fragment)
+    parser.feed(fragment[:MAX_HTML_CHARS])
     lines = [" ".join(line.split()) for line in "".join(parser.parts).splitlines()]
     text = "\n".join(lines)
     while "\n\n\n" in text:
         text = text.replace("\n\n\n", "\n\n")
-    return text.strip()
+    text = text.strip()
+    if len(text) > MAX_TEXT_CHARS or len(fragment) > MAX_HTML_CHARS:
+        text = text[:MAX_TEXT_CHARS] + CUT_NOTE
+    return text
 
 
 # ---------------------------------------------------------------- HTTP
@@ -226,7 +235,7 @@ def _get_json(base_url: str, token: str, path: str) -> dict:
 
 # ---------------------------------------------------------------- API
 
-def _is_web_url(url: str) -> bool:
+def is_web_url(url: str) -> bool:
     return urlparse(url).scheme in ("http", "https")
 
 
@@ -234,7 +243,7 @@ def check_is_freshrss(base_url: str) -> None:
     """GET /api/greader.php answers "OK" when the API is enabled. Catches a
     wrong address before the API password is sent anywhere. Only http(s)
     addresses are accepted: urllib would otherwise also open file:// and data:."""
-    if not _is_web_url(base_url):
+    if not is_web_url(base_url):
         raise FreshRSSError("the server address must start with http:// or https://")
     try:
         with urlopen(Request(api_url(base_url, "")), timeout=10) as response:
@@ -276,7 +285,7 @@ def favicon_url(icon_url: str, base_url: str) -> str:
     parts = urlparse(urljoin(base_url + "/", icon_url))
     if parts.path.endswith("/f.php"):
         return base_url + "/f.php" + ("?" + parts.query if parts.query else "")
-    return parts.geturl() if _is_web_url(parts.geturl()) else ""
+    return parts.geturl() if is_web_url(parts.geturl()) else ""
 
 
 def overview(base_url: str, token: str) -> dict:
@@ -298,7 +307,7 @@ def overview(base_url: str, token: str) -> dict:
         entry["feeds"].append({
             "id": sub.get("id"), "title": sub.get("title") or "",
             "unread": unread.get(sub.get("id"), 0),
-            "iconUrl": favicon_url(sub.get("iconUrl") or "", base_url), "htmlUrl": html_url if _is_web_url(html_url) else ""})
+            "iconUrl": favicon_url(sub.get("iconUrl") or "", base_url), "htmlUrl": html_url if is_web_url(html_url) else ""})
     for cat in categories.values():
         if not cat["unread"]:
             cat["unread"] = sum(f["unread"] for f in cat["feeds"])
@@ -336,7 +345,7 @@ def items(base_url: str, token: str, stream_id: str, *, unread_only: bool = True
             "author": it.get("author") or "",
             # Feed-supplied: only web links, so "open in browser" can't launch
             # file:// or app-handler URLs from a hostile feed.
-            "url": link if _is_web_url(link) else "",
+            "url": link if is_web_url(link) else "",
             "feedId": origin.get("streamId") or "",
             "feedTitle": origin.get("title") or "",
             "read": READ in cats,

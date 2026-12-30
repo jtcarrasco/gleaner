@@ -294,3 +294,14 @@ def test_connecting_again_after_a_disconnect_or_failure_works(qtbot, fake, bridg
     idle(qtbot, bridge)
     assert log.named("configuredChanged") == [(False,), (True,)]
     assert bridge.configured and fake.config["baseUrl"] == "https://two"
+
+
+def test_only_the_last_of_several_waiting_edits_reports_back(qtbot, fake, bridge, log):
+    load(qtbot, bridge)
+    gate = fake.gates["edit_tag"] = threading.Event()
+    bridge.setRead("a", True)
+    bridge.setRead("a", False)
+    bridge.setStarred("a", True)
+    gate.set()
+    idle(qtbot, bridge)
+    assert log.named("itemStateChanged") == [("a", {"read": False}), ("a", {"starred": True})]

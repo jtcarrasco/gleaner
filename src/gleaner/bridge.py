@@ -5,9 +5,11 @@ import logging
 import time
 from collections import Counter
 
-from PySide6.QtCore import Property, QObject, Qt, QThreadPool, Signal, Slot
+from PySide6.QtCore import Property, QObject, Qt, QThreadPool, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices
 
 from gleaner import backend as default_api
+from gleaner.backend import is_web_url
 from gleaner.errors import FreshRSSError
 
 SWITCHING_MESSAGE = "still changing the connection, try again in a moment"
@@ -46,6 +48,7 @@ class Backend(QObject):
         self._finished.connect(self._deliver, Qt.ConnectionType.QueuedConnection)
 
     def _forget(self):
+        self._waiting = Counter()  # (item id, field) -> edits not answered yet
         self._item_state = {}     # item id -> {"read", "starred"} as the server has it
         self._loaded_at = {}      # stream -> when its first page was requested
         self._overview_at = 0
@@ -112,6 +115,14 @@ class Backend(QObject):
     @Property(bool, notify=busyChanged)
     def busy(self):
         return self._pending.total() > 0
+
+    @Property(str, notify=configuredChanged)
+    def serverUrl(self):
+        return self._api.load_config().get("baseUrl", "")
+
+    @Property(str, notify=configuredChanged)
+    def username(self):
+        return self._api.load_config().get("username", "")
 
     def _switching(self):
         return self._pending["connect"] > 0 or self._pending["disconnect"] > 0
@@ -202,20 +213,27 @@ class Backend(QObject):
         def work():
             self._api.edit_tag(*self._api.load_session(), [item_id], **{"add" if value else "remove": tag})
 
+        def answered():
+            self._waiting[item_id, key] -= 1
+            if self._waiting[item_id, key] <= 0:  # else a newer edit will report
+                del self._waiting[item_id, key]
+                report()
+
         def report():
             state = self._item_state.setdefault(item_id, {"read": False, "starred": False})
             self.itemStateChanged.emit(item_id, {key: state[key]})
 
         def done(_):
             self._item_state.setdefault(item_id, {"read": False, "starred": False})[key] = value
-            report()
+            answered()
 
         # Queued behind a connect, the edit would go to the new server.
         if self._switching():
             report()
             self.operationFailed.emit(op, SWITCHING_MESSAGE, item_id)
             return
-        self._run(self._edits, op, work, done, item_id=item_id, failed=report)
+        self._waiting[item_id, key] += 1
+        self._run(self._edits, op, work, done, item_id=item_id, failed=answered)
 
     @Slot(str)
     def markAllRead(self, stream):
@@ -233,3 +251,12 @@ class Backend(QObject):
             self.refresh()
 
         self._run(self._edits, "mark-all", work, done)
+
+    # ------------------------------------------------------------ desktop
+
+    @Slot(str)
+    def openLink(self, url):
+        """The only way a link leaves the app. Feeds are untrusted, so nothing
+        but web addresses reaches the desktop's URL handlers."""
+        if is_web_url(url):
+            QDesktopServices.openUrl(QUrl(url))

@@ -1,0 +1,121 @@
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+
+Flickable {
+  id: root
+  required property var reader
+  readonly property bool configured: reader.backend.configured
+  readonly property bool ready: urlField.text.trim() !== "" && userField.text.trim() !== "" && passwordField.text !== ""
+
+  function submit() {
+    if (ready && !reader.connecting) reader.connectTo(urlField.text, userField.text, passwordField.text)
+  }
+
+  clip: true
+  contentWidth: width
+  contentHeight: form.implicitHeight + 80
+  boundsBehavior: Flickable.StopAtBounds
+  ScrollBar.vertical: ScrollBar {}
+
+  Connections {
+    target: root.reader.backend
+    function onConfiguredChanged() { passwordField.clear() }
+  }
+
+  component Field: TextField {
+    id: field
+    property string label
+    Layout.fillWidth: true
+    implicitHeight: 38
+    color: Theme.text
+    placeholderTextColor: Theme.muted
+    selectionColor: Theme.accent
+    selectedTextColor: Theme.accentText
+    font.pixelSize: Theme.body
+    Accessible.name: label
+    onAccepted: root.submit()
+    background: Rectangle {
+      radius: Theme.radius
+      color: Theme.pane
+      border.width: field.activeFocus ? 2 : 1
+      border.color: field.activeFocus ? Theme.accent : Theme.muted
+    }
+  }
+  component Label: Text {
+    textFormat: Text.PlainText
+    color: Theme.text
+    font.pixelSize: Theme.small
+    font.bold: true
+    Layout.topMargin: 8
+  }
+  component Note: Text {
+    Layout.fillWidth: true
+    textFormat: Text.PlainText
+    wrapMode: Text.Wrap
+    color: Theme.muted
+    font.pixelSize: Theme.small
+    lineHeight: 1.3
+  }
+
+  ColumnLayout {
+    id: form
+    width: Math.min(root.width - 48, 460)
+    x: (root.width - width) / 2
+    y: 40
+    spacing: 8
+
+    Text {
+      Layout.fillWidth: true
+      text: root.configured ? "Connection" : "Connect to FreshRSS"
+      textFormat: Text.PlainText
+      color: Theme.text
+      font.pixelSize: Theme.title
+      font.bold: true
+    }
+    Note {
+      text: "Use your API password, not your web login. In FreshRSS, turn on Settings → Authentication → Allow API access, then set the password under Settings → Profile."
+    }
+    Label { text: "Server address" }
+    Field { id: urlField; objectName: "urlField"; label: "Server address"; placeholderText: "https://rss.example.com"; text: root.reader.backend.serverUrl; inputMethodHints: Qt.ImhUrlCharactersOnly }
+    Label { text: "Username" }
+    Field { id: userField; objectName: "userField"; label: "Username"; text: root.reader.backend.username }
+    Label { text: "API password" }
+    Field { id: passwordField; objectName: "passwordField"; label: "API password"; echoMode: TextInput.Password }
+    Note { text: "The password isn't saved. The login token it gets is kept in your system keyring." }
+    Text {
+      objectName: "setupError"
+      Layout.fillWidth: true
+      visible: text !== ""
+      text: root.reader.setupError
+      textFormat: Text.PlainText
+      wrapMode: Text.Wrap
+      color: Theme.danger
+      font.pixelSize: Theme.body
+      Accessible.role: Accessible.AlertMessage
+      Accessible.name: text
+    }
+    RowLayout {
+      Layout.topMargin: 8
+      spacing: 8
+      TextButton {
+        objectName: "connectButton"
+        primary: true
+        enabled: root.ready && !root.reader.connecting
+        text: root.reader.connecting ? "Connecting..." : root.configured ? "Reconnect" : "Connect"
+        onClicked: root.submit()
+      }
+      TextButton {
+        objectName: "disconnectButton"
+        visible: root.configured
+        danger: root.reader.confirmDisconnect
+        text: root.reader.confirmDisconnect ? "Click to confirm" : "Disconnect"
+        onClicked: root.reader.askDisconnect()
+      }
+    }
+    Note {
+      Layout.topMargin: 24
+      text: "Gleaner is an independent client. Not affiliated with or endorsed by the FreshRSS project."
+    }
+  }
+}
