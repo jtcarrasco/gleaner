@@ -10,7 +10,7 @@ from http.client import HTTPException, HTTPResponse
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from gleaner import paths, secrets
 from gleaner.errors import NO_KEYRING_MESSAGE, FreshRSSError  # noqa: F401
@@ -166,6 +166,33 @@ def read_limited(response, limit: int, deadline_s: float = READ_DEADLINE_S) -> b
     return b"".join(chunks)
 
 
+def _origin(url: str) -> str:
+    parts = urlparse(url)
+    port = parts.port or {"http": 80, "https": 443}.get(parts.scheme)
+    default = port == {"http": 80, "https": 443}.get(parts.scheme)
+    return f"{parts.scheme}://{parts.hostname}" + ("" if default else f":{port}")
+
+
+class _SameServerRedirects(HTTPRedirectHandler):
+    """urllib repeats the Authorization header wherever a redirect points, and
+    turns a redirected POST into an empty GET. So only GETs are followed, and
+    only within the server the user connected to."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        target = _origin(newurl)
+        if req.data is not None or target != _origin(req.full_url):
+            raise FreshRSSError(f"the server redirects to {target}. "
+                                "Check the address and connect with the final one.")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = build_opener(_SameServerRedirects)
+
+
+def urlopen(request: Request, timeout: int):
+    return _opener.open(request, timeout=timeout)
+
+
 def _request(url: str, *, token: str = None, data: dict = None, timeout: int = 15) -> bytes:
     headers = {}
     if token:
@@ -266,10 +293,11 @@ def overview(base_url: str, token: str) -> dict:
         entry = categories.setdefault(cat.get("id"), {
             "id": cat.get("id"), "label": cat.get("label") or "Uncategorized",
             "unread": unread.get(cat.get("id"), 0), "feeds": []})
+        html_url = sub.get("htmlUrl") or ""
         entry["feeds"].append({
             "id": sub.get("id"), "title": sub.get("title") or "",
             "unread": unread.get(sub.get("id"), 0),
-            "iconUrl": favicon_url(sub.get("iconUrl") or "", base_url), "htmlUrl": sub.get("htmlUrl") or ""})
+            "iconUrl": favicon_url(sub.get("iconUrl") or "", base_url), "htmlUrl": html_url if _is_web_url(html_url) else ""})
     for cat in categories.values():
         if not cat["unread"]:
             cat["unread"] = sum(f["unread"] for f in cat["feeds"])
