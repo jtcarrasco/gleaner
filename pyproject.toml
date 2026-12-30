@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gleaner"
+version = "0.1.0"
+description = "A keyboard-first FreshRSS reader for the Linux desktop. An independent client."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+  "PySide6-Essentials>=6.8",
+  "keyring>=25",
+  "SecretStorage>=3.3",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "pytest-qt>=4.4", "pytest-timeout>=2.3"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+timeout = 20
+qt_api = "pyside6"
