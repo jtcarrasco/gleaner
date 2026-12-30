@@ -5,9 +5,11 @@ import QtQuick.Layouts
 Flickable {
   id: root
   required property var reader
+  readonly property alias keyList: help.keys
   readonly property bool configured: reader.backend.configured
   readonly property bool ready: urlField.text.trim() !== "" && userField.text.trim() !== "" && passwordField.text !== ""
 
+  function focusFirst() { (urlField.text === "" ? urlField : userField.text === "" ? userField : passwordField).forceActiveFocus() }
   function submit() {
     if (ready && !reader.connecting) reader.connectTo(urlField.text, userField.text, passwordField.text)
   }
@@ -21,6 +23,18 @@ Flickable {
   Connections {
     target: root.reader.backend
     function onConfiguredChanged() { passwordField.clear() }
+  }
+  Connections {
+    target: root.reader
+    // Later, because the page has no size until it's shown.
+    function onScrollSetup(where) { Qt.callLater(root.scrollTo, where) }
+  }
+  function scrollTo(where) {
+    form.ensurePolished()
+    var end = Math.max(0, contentHeight - height)
+    var to = { up: contentY - 60, down: contentY + 60, pageUp: contentY - height * 0.9, pageDown: contentY + height * 0.9,
+               top: 0, end: end, keys: form.y + help.y - 24 }[where]
+    contentY = Math.max(0, Math.min(end, to))
   }
 
   component Field: TextField {
@@ -117,5 +131,6 @@ Flickable {
       Layout.topMargin: 24
       text: "Gleaner is an independent client. Not affiliated with or endorsed by the FreshRSS project."
     }
+    KeysHelp { id: help; objectName: "keysHelp"; Layout.topMargin: 24; Layout.fillWidth: true }
   }
 }

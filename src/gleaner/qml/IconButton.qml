@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 
 ToolButton {
   id: control
+  focusPolicy: Qt.TabFocus
   property string glyph
   property string label
   property color tint: Theme.text

@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 
 Button {
   id: control
+  focusPolicy: Qt.TabFocus
   property bool danger: false
   property bool primary: false
 

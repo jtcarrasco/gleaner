@@ -19,6 +19,7 @@ Item {
 
   Flickable {
     id: scroller
+    objectName: "articleScroller"
     anchors.fill: parent
     visible: !!root.article
     clip: true
@@ -28,6 +29,14 @@ Item {
     ScrollBar.vertical: ScrollBar {}
     readonly property string shownId: root.article ? root.article.itemId : ""
     onShownIdChanged: contentY = 0
+    Connections {
+      target: root.reader
+      function onScrollArticle(pages) {
+        // A little less than a page, so a line or two carries over.
+        var end = Math.max(0, scroller.contentHeight - scroller.height)
+        scroller.contentY = Math.max(0, Math.min(end, scroller.contentY + pages * scroller.height * 0.9))
+      }
+    }
 
     ColumnLayout {
       id: page
@@ -63,18 +72,18 @@ Item {
         spacing: 8
         TextButton {
           objectName: "openButton"
-          text: "Open in browser"
+          text: "Open in browser (Space)"
           enabled: !!root.article && root.article.url !== ""
           onClicked: root.reader.openInBrowser()
         }
         TextButton {
           objectName: "starButton"
-          text: root.article && root.article.starred ? "Unstar" : "Star"
+          text: root.article && root.article.starred ? "Unstar (f)" : "Star (f)"
           onClicked: root.reader.setStarred(root.article.itemId, !root.article.starred)
         }
         TextButton {
           objectName: "readButton"
-          text: root.article && root.article.read ? "Mark unread" : "Mark read"
+          text: root.article && root.article.read ? "Mark unread (r)" : "Mark read (r)"
           onClicked: root.reader.setRead(root.article.itemId, !root.article.read)
         }
       }

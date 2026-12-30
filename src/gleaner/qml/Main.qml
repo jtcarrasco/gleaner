@@ -20,127 +20,149 @@ ApplicationWindow {
     toolTipBase: Theme.pane; toolTipText: Theme.text; mid: Theme.line; dark: Theme.muted; placeholderText: Theme.muted
   }
 
-  Reader { id: reader; objectName: "reader"; backend: window.backend }
+  Reader { id: reader; objectName: "reader"; backend: window.backend; wide: window.wide }
+
+  Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
+
+  // Text fields keep their own keys; whatever they and the buttons don't use
+  // ends up in `keys`.
+  function placeFocus() {
+    if (reader.showSetup && !backend.configured) setup.focusFirst()
+    else keys.forceActiveFocus()
+  }
+  Component.onCompleted: placeFocus()
+  Connections { target: reader; function onShowSetupChanged() { window.placeFocus() } }
 
   component Divider: Rectangle { color: Theme.line; Layout.fillHeight: true; implicitWidth: 1 }
 
-  ColumnLayout {
+  Item {
+    id: keys
     anchors.fill: parent
-    spacing: 0
-
-    RowLayout {
-      Layout.fillWidth: true
-      Layout.margins: 8
-      spacing: 4
-      IconButton {
-        objectName: "backButton"
-        visible: backend.configured && (reader.settingsOpen || (!window.wide && reader.view !== "home"))
-        glyph: "back"
-        label: "Back"
-        onClicked: reader.back()
-      }
-      Text {
-        Layout.fillWidth: true
-        Layout.leftMargin: 8
-        text: reader.showSetup ? "Gleaner"
-          : !window.wide && reader.view === "home" ? "Gleaner"
-          : !window.wide && reader.view === "article" && reader.article ? reader.article.feedTitle
-          : reader.streamTitle
-        textFormat: Text.PlainText
-        maximumLineCount: 1
-        elide: Text.ElideRight
-        color: Theme.text
-        font.pixelSize: Theme.heading
-        font.bold: true
-      }
-      IconButton {
-        objectName: "refreshButton"
-        visible: !reader.showSetup
-        enabled: !spin.running
-        glyph: "refresh"
-        label: "Refresh"
-        onClicked: { hold.restart(); reader.refresh() }
-        RotationAnimation on rotation {
-          id: spin
-          running: hold.running || (hold.held && backend.busy)
-          from: 0; to: 360; duration: 900; loops: Animation.Infinite
-          onStopped: parent.rotation = 0
-        }
-        // Long enough to see that a fast refresh happened.
-        Timer { id: hold; property bool held: false; interval: 600; onRunningChanged: held = !running && backend.busy }
-      }
-      IconButton {
-        objectName: "settingsButton"
-        visible: backend.configured
-        glyph: "settings"
-        label: "Settings"
-        onClicked: reader.settingsOpen = !reader.settingsOpen
-      }
-    }
-    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
-
-    Rectangle {
-      objectName: "errorBar"
-      Layout.fillWidth: true
-      visible: reader.errorText !== "" && !reader.showSetup
-      implicitHeight: errorRow.implicitHeight + 8
-      color: Qt.alpha(Theme.danger, 0.12)
-      RowLayout {
-        id: errorRow
-        anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 16; rightMargin: 8 }
-        Text {
-          objectName: "errorText"
-          Layout.fillWidth: true
-          text: reader.errorText
-          textFormat: Text.PlainText
-          wrapMode: Text.Wrap
-          color: Theme.text
-          font.pixelSize: Theme.body
-          Accessible.role: Accessible.AlertMessage
-          Accessible.name: text
-        }
-        IconButton { glyph: "close"; label: "Dismiss"; onClicked: reader.clearError() }
-      }
+    focus: true
+    Keys.onPressed: function(event) {
+      if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+      event.accepted = reader.handleKey(event.key, event.text, event.isAutoRepeat)
     }
 
-    Setup {
-      objectName: "setup"
-      Layout.fillWidth: true
-      Layout.fillHeight: true
-      visible: reader.showSetup
-      reader: reader
-    }
-
-    RowLayout {
-      Layout.fillWidth: true
-      Layout.fillHeight: true
-      visible: !reader.showSetup
+    ColumnLayout {
+      anchors.fill: parent
       spacing: 0
 
-      Sidebar {
-        objectName: "sidebar"
-        visible: window.wide || reader.view === "home"
-        Layout.fillWidth: !window.wide
-        Layout.preferredWidth: 260
-        Layout.fillHeight: true
-        reader: reader
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.margins: 8
+        spacing: 4
+        IconButton {
+          objectName: "backButton"
+          visible: backend.configured && (reader.settingsOpen || (!window.wide && reader.view !== "home"))
+          glyph: "back"
+          label: "Back (Esc)"
+          onClicked: reader.back()
+        }
+        Text {
+          Layout.fillWidth: true
+          Layout.leftMargin: 8
+          text: reader.showSetup ? "Gleaner"
+            : !window.wide && reader.view === "home" ? "Gleaner"
+            : !window.wide && reader.view === "article" && reader.article ? reader.article.feedTitle
+            : reader.streamTitle
+          textFormat: Text.PlainText
+          maximumLineCount: 1
+          elide: Text.ElideRight
+          color: Theme.text
+          font.pixelSize: Theme.heading
+          font.bold: true
+        }
+        IconButton {
+          objectName: "refreshButton"
+          visible: !reader.showSetup
+          enabled: !spin.running
+          glyph: "refresh"
+          label: "Refresh (q)"
+          onClicked: { hold.restart(); reader.refresh() }
+          RotationAnimation on rotation {
+            id: spin
+            running: hold.running || (hold.held && backend.busy)
+            from: 0; to: 360; duration: 900; loops: Animation.Infinite
+            onStopped: parent.rotation = 0
+          }
+          // Long enough to see that a fast refresh happened.
+          Timer { id: hold; property bool held: false; interval: 600; onRunningChanged: held = !running && backend.busy }
+        }
+        IconButton {
+          objectName: "settingsButton"
+          visible: backend.configured
+          glyph: "settings"
+          label: "Settings and keys (,)"
+          onClicked: reader.settingsOpen = !reader.settingsOpen
+        }
       }
-      Divider { visible: window.wide }
+      Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.line }
+
       Rectangle {
-        visible: window.wide || reader.view === "items"
-        Layout.fillWidth: !window.wide
-        Layout.preferredWidth: Math.round(Math.max(380, window.width * 0.32))
-        Layout.fillHeight: true
-        color: Theme.pane
-        ArticleList { objectName: "articleList"; anchors.fill: parent; reader: reader }
+        objectName: "errorBar"
+        Layout.fillWidth: true
+        visible: reader.errorText !== "" && !reader.showSetup
+        implicitHeight: errorRow.implicitHeight + 8
+        color: Qt.alpha(Theme.danger, 0.12)
+        RowLayout {
+          id: errorRow
+          anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 16; rightMargin: 8 }
+          Text {
+            objectName: "errorText"
+            Layout.fillWidth: true
+            text: reader.errorText
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: Theme.text
+            font.pixelSize: Theme.body
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+          }
+          IconButton { glyph: "close"; label: "Dismiss"; onClicked: reader.clearError() }
+        }
       }
-      Divider { visible: window.wide }
-      Rectangle {
-        visible: window.wide || reader.view === "article"
+
+      Setup {
+        id: setup
+        objectName: "setup"
         Layout.fillWidth: true
         Layout.fillHeight: true
-        color: Theme.pane
-        ArticleView { objectName: "articleView"; anchors.fill: parent; reader: reader }
+        visible: reader.showSetup
+        reader: reader
+      }
+
+      RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: !reader.showSetup
+        spacing: 0
+
+        Sidebar {
+          objectName: "sidebar"
+          visible: window.wide || reader.view === "home"
+          Layout.fillWidth: !window.wide
+          Layout.preferredWidth: 260
+          Layout.fillHeight: true
+          reader: reader
+        }
+        Divider { visible: window.wide }
+        Rectangle {
+          visible: window.wide || reader.view === "items"
+          Layout.fillWidth: !window.wide
+          Layout.preferredWidth: Math.round(Math.max(380, window.width * 0.32))
+          Layout.fillHeight: true
+          color: Theme.pane
+          ArticleList { objectName: "articleList"; anchors.fill: parent; reader: reader }
+        }
+        Divider { visible: window.wide }
+        Rectangle {
+          visible: window.wide || reader.view === "article"
+          Layout.fillWidth: true
+          Layout.fillHeight: true
+          color: Theme.pane
+          ArticleView { objectName: "articleView"; anchors.fill: parent; reader: reader }
+        }
       }
     }
   }

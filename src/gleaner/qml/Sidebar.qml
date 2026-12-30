@@ -9,8 +9,14 @@ ListView {
   topMargin: 8
   bottomMargin: 8
   boundsBehavior: Flickable.StopAtBounds
+  keyNavigationEnabled: false // Reader handles the keys
   model: reader.sidebarRows
   ScrollBar.vertical: ScrollBar {}
+
+  Connections {
+    target: list.reader
+    function onHomeCursorChanged() { list.positionViewAtIndex(list.reader.homeCursor, ListView.Contain); list.keptY = list.contentY }
+  }
 
   // Folding replaces the rows, which would jump back to the top.
   property real keptY: 0
@@ -23,10 +29,12 @@ ListView {
   delegate: ItemDelegate {
     id: row
     required property var modelData
+    required property int index
+    focusPolicy: Qt.TabFocus
     readonly property int unread: list.reader.counts[modelData.streamId] || 0
     readonly property bool folder: modelData.kind === "folder"
     readonly property bool open: folder && list.reader.unfolded[modelData.streamId] === true
-    readonly property bool current: list.reader.streamId === modelData.streamId
+    readonly property bool current: list.reader.homeShown ? list.reader.homeCursor === index : list.reader.streamId === modelData.streamId
 
     width: ListView.view.width
     height: 36

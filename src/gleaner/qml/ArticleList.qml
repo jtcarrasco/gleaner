@@ -44,12 +44,16 @@ ColumnLayout {
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     reuseItems: true
+    keyNavigationEnabled: false // Reader handles the keys
     model: root.reader.items
     currentIndex: root.reader.cursor
     highlightFollowsCurrentItem: false
     ScrollBar.vertical: ScrollBar {}
     onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-    onAtYEndChanged: if (atYEnd && count > 0) root.reader.loadMore()
+    // Checked again once the layout settles: the end can seem reached for a
+    // moment while rows are being added.
+    function loadAtEnd() { if (atYEnd && count > 0 && visible) root.reader.loadMore() }
+    onAtYEndChanged: if (atYEnd) Qt.callLater(loadAtEnd)
 
     delegate: ItemDelegate {
       id: row
@@ -66,6 +70,7 @@ ColumnLayout {
 
       width: ListView.view.width
       height: 76
+      focusPolicy: Qt.TabFocus
       Accessible.name: title + ", " + feedTitle + (read ? "" : ", unread") + (starred ? ", starred" : "")
       onClicked: root.reader.openArticle(index)
       TapHandler { acceptedButtons: Qt.RightButton; onTapped: root.reader.toggleRow(row.index) }
@@ -152,9 +157,9 @@ ColumnLayout {
     }
     footer: Text {
       width: ListView.view ? ListView.view.width : 0
-      height: visible ? 40 : 0
-      visible: root.reader.itemsLoading && root.reader.loadingMore
-      text: "Loading more..."
+      // Same height whether loading or not, so the list doesn't shift.
+      height: root.reader.continuation !== "" ? 40 : 0
+      text: root.reader.itemsLoading && root.reader.loadingMore ? "Loading more..." : ""
       textFormat: Text.PlainText
       horizontalAlignment: Text.AlignHCenter
       verticalAlignment: Text.AlignVCenter

@@ -6,6 +6,7 @@ Item {
   visible: false
 
   required property var backend
+  property bool wide: true           // all three panes are visible
 
   readonly property string readingList: "user/-/state/com.google/reading-list"
   readonly property string starredStream: "user/-/state/com.google/starred"
@@ -22,6 +23,7 @@ Item {
   property var feedIcons: ({})       // feed id -> favicon URL
   property var sidebarRows: []
   property string sidebarShape: ""
+  property int homeCursor: 0         // selected sidebar row in a narrow window
 
   // ---- List
   property string streamId: ""
@@ -38,6 +40,10 @@ Item {
 
   // ---- Article: a copy, so it stays put when the list behind it changes
   property var article: null
+  readonly property bool articleShown: article !== null && (wide || view === "article")
+  readonly property bool homeShown: !wide && view === "home"
+  signal scrollArticle(int pages)
+  signal scrollSetup(string where)   // "up", "down", "pageUp", "pageDown", "top", "end", "keys"
 
   // ---- Messages
   property string errorText: ""
@@ -76,13 +82,15 @@ Item {
   // ---- Navigation
   function back() {
     if (settingsOpen) { settingsOpen = false; return true }
-    if (view === "article") { view = "items"; return true }
+    if (articleShown) { view = "items"; if (wide) article = null; return true }
+    if (wide) return false
     if (view === "items") { view = "home"; return true }
     return false
   }
   function openStream(id, label) {
     streamId = id
     streamLabel = label
+    homeCursor = Math.max(0, sidebarRows.findIndex(function(r) { return r.streamId === id }))
     view = "items"
     article = null
     clearItems()
@@ -212,9 +220,106 @@ Item {
     backend.markAllRead(streamId)
   }
   function openInBrowser() {
-    if (!article || article.url === "") return
-    if (!article.read) setRead(article.itemId, true)
-    backend.openLink(article.url)
+    var it = target()
+    if (!it || it.url === "") return
+    var id = it.itemId, url = it.url
+    if (!it.read) setRead(id, true)
+    backend.openLink(url)
+  }
+
+  // ---- Keyboard
+  // What r, f and Space act on: the open article, else the selected row.
+  function target() {
+    if (articleShown) return article
+    return homeShown || cursor < 0 ? null : (items.get(cursor) || null)
+  }
+  function select(index) {
+    if (homeShown) { homeCursor = Math.max(0, Math.min(sidebarRows.length - 1, index)); return }
+    if (items.count === 0) return
+    index = Math.max(0, Math.min(items.count - 1, index))
+    var forward = index > cursor
+    if (!articleShown) cursor = index
+    else if (index !== cursor || items.get(index).itemId !== article.itemId) openArticle(index)
+    // The list's own trigger needs scrolling to the end, which reading
+    // article by article in a narrow window never does.
+    if (forward && cursor >= items.count - 5) loadMore()
+  }
+  function selectNextUnread() {
+    if (homeShown) return
+    for (var i = cursor + 1; i < items.count; i++) if (!items.get(i).read) { select(i); return }
+    loadMore()
+  }
+  function stepStream(by) {
+    var at = sidebarRows.findIndex(function(r) { return r.streamId === streamId })
+    var row = sidebarRows[Math.max(0, Math.min(sidebarRows.length - 1, at + by))]
+    if (row && row.streamId !== streamId) openStream(row.streamId, row.label)
+  }
+  function foldCurrent() {
+    var row = sidebarRows[homeShown ? homeCursor : sidebarRows.findIndex(function(r) { return r.streamId === streamId })]
+    if (!row) return
+    if (row.kind === "folder") { toggleFolder(row.streamId); return }
+    if (row.kind !== "feed") return
+    var parent = categories.find(function(c) { return c.feeds.some(function(f) { return f.id === row.streamId }) })
+    toggleFolder(parent.id)
+    if (homeShown) homeCursor = sidebarRows.findIndex(function(r) { return r.streamId === parent.id })
+    else openStream(parent.id, parent.label)
+  }
+
+  // Returns whether the key was used. `repeat`: the key is being held down.
+  function handleKey(key, text, repeat) {
+    if (key === Qt.Key_Escape) return back()
+    if (text === "," || text === "?") {
+      if (backend.configured && !repeat) {
+        settingsOpen = !settingsOpen
+        if (settingsOpen) scrollSetup(text === "?" ? "keys" : "top")
+      }
+      return true
+    }
+    if (showSetup) {
+      var where = { j: "down", k: "up" }[text]
+      if (key === Qt.Key_Down) where = "down"
+      else if (key === Qt.Key_Up) where = "up"
+      else if (key === Qt.Key_PageDown) where = "pageDown"
+      else if (key === Qt.Key_PageUp) where = "pageUp"
+      else if (key === Qt.Key_Home) where = "top"
+      else if (key === Qt.Key_End) where = "end"
+      if (where) scrollSetup(where)
+      return where !== undefined
+    }
+    var here = homeShown ? homeCursor : cursor
+    var last = (homeShown ? sidebarRows.length : items.count) - 1
+    switch (key) {
+    case Qt.Key_Down: select(here + 1); return true
+    case Qt.Key_Up: select(here - 1); return true
+    case Qt.Key_Home: select(0); return true
+    case Qt.Key_End: select(last); return true
+    case Qt.Key_PageDown: scrollArticle(1); return true
+    case Qt.Key_PageUp: scrollArticle(-1); return true
+    }
+    switch (text) {
+    case "j": select(here + 1); return true
+    case "k": select(here - 1); return true
+    case "h": selectNextUnread(); return true
+    case "n": stepStream(1); return true
+    case "p": stepStream(-1); return true
+    }
+    if (repeat) return false // holding a key down shouldn't toggle back and forth
+    if (key === Qt.Key_Return || key === Qt.Key_Enter) {
+      if (!homeShown) openArticle(cursor)
+      else if (sidebarRows[homeCursor]) openStream(sidebarRows[homeCursor].streamId, sidebarRows[homeCursor].label)
+      return true
+    }
+    var it = target()
+    switch (text) {
+    case " ": openInBrowser(); return true
+    case "r": if (it) setRead(it.itemId, !it.read); return true
+    case "f": if (it) setStarred(it.itemId, !it.starred); return true
+    case "m": loadMore(); return true
+    case "u": filterUnread(!unreadOnly); return true
+    case "o": foldCurrent(); return true
+    case "q": case "R": refresh(); return true
+    }
+    return false
   }
 
   // ---- Messages
