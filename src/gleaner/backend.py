@@ -1,40 +1,23 @@
-#!/usr/bin/env python3
-"""FreshRSS backend for the Omarchy/DMS plugin.
-
-Talks to FreshRSS through its Google Reader-compatible API
-(<server>/api/greader.php). Every command prints one JSON object on stdout;
-failures are reported as {"error": "..."} so the QML side never has to parse
-anything else. Standard library only.
+"""Client for FreshRSS's Google Reader-compatible API
+(<server>/api/greader.php). Failures the user can act on are raised as
+FreshRSSError. Every function here blocks: the UI calls them through bridge.py.
 """
 import json
 import os
-import shutil
-import subprocess
-import sys
 import time
 from html.parser import HTMLParser
+from http.client import HTTPException, HTTPResponse
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlparse
 from urllib.request import Request, urlopen
-from http.client import HTTPResponse
 
-CONFIG_DIR = os.path.expanduser("~/.config/freshrss-plugin")
-CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
-STATE_DIR = os.path.expanduser("~/.local/state/freshrss-plugin")
-
-_KEYRING_SERVICE = "freshrss-plugin"
-_KEYRING_ACCOUNT = "token"
+from gleaner import paths, secrets
+from gleaner.errors import NO_KEYRING_MESSAGE, FreshRSSError  # noqa: F401
 
 READING_LIST = "user/-/state/com.google/reading-list"
 READ = "user/-/state/com.google/read"
 STARRED = "user/-/state/com.google/starred"
-
-NO_KEYRING_MESSAGE = ("couldn't save the login: no system keyring is running. Install one "
-                      "that provides the Secret Service (e.g. gnome-keyring), then connect again.")
-
-
-class FreshRSSError(Exception):
-    pass
 
 
 # ---------------------------------------------------------------- helpers
@@ -100,7 +83,7 @@ class _FirstImage(HTMLParser):
             self.src = src
 
 
-# Qt on Omarchy decodes jpg/png/gif/webp/svg; AVIF and HEIC need extra plugins.
+# Qt decodes jpg/png/gif/webp/svg; AVIF and HEIC need extra plugins.
 _UNSUPPORTED_IMAGE = (".avif", ".heic", ".heif")
 
 
@@ -131,7 +114,7 @@ def thumbnail_url(item: dict, html: str, link: str) -> str:
 
 
 def html_to_text(fragment: str) -> str:
-    """Article summaries arrive as HTML; the panel renders themed plain text."""
+    """Article summaries arrive as HTML; the app shows plain text."""
     if not fragment:
         return ""
     parser = _TextExtractor()
@@ -151,7 +134,6 @@ def html_to_text(fragment: str) -> str:
 MAX_API_BYTES = 32 * 1024 * 1024
 MAX_PROBE_BYTES = 64 * 1024
 READ_DEADLINE_S = 60
-PROCESS_DEADLINE_S = 90    # whole backend call, all requests included
 _CHUNK = 64 * 1024
 
 
@@ -184,23 +166,6 @@ def read_limited(response, limit: int, deadline_s: float = READ_DEADLINE_S) -> b
     return b"".join(chunks)
 
 
-class BackendTimeout(BaseException):
-    """Raised by the process watchdog. A BaseException so no `except Exception`
-    or `except OSError` inside the backend can swallow it."""
-
-
-def install_watchdog(seconds: int) -> None:
-    """Hard wall-clock limit for this backend process, whatever it's blocked
-    on (a socket read, DNS, a slow server): SIGALRM interrupts it."""
-    import signal
-
-    def expired(signum, frame):
-        raise BackendTimeout("the server took too long to respond")
-
-    signal.signal(signal.SIGALRM, expired)
-    signal.alarm(seconds)
-
-
 def _request(url: str, *, token: str = None, data: dict = None, timeout: int = 15) -> bytes:
     headers = {}
     if token:
@@ -219,6 +184,8 @@ def _request(url: str, *, token: str = None, data: dict = None, timeout: int = 1
         raise FreshRSSError(f"request failed: HTTP {exc.code}") from exc
     except URLError as exc:
         raise FreshRSSError(f"could not reach server: {exc.reason}") from exc
+    except (OSError, HTTPException) as exc:  # dropped or timed out mid-response
+        raise FreshRSSError("could not reach server: the connection was interrupted") from exc
 
 
 def _get_json(base_url: str, token: str, path: str) -> dict:
@@ -249,6 +216,8 @@ def check_is_freshrss(base_url: str) -> None:
                             f"(its /api/greader.php answered HTTP {exc.code})") from exc
     except URLError as exc:
         raise FreshRSSError(f"could not reach {base_url} ({exc.reason})") from exc
+    except (OSError, HTTPException) as exc:
+        raise FreshRSSError(f"could not reach {base_url} (the connection was interrupted)") from exc
     if raw.strip() != b"OK":
         raise FreshRSSError(f"{base_url} answered, but its FreshRSS API isn't enabled "
                             "(Settings → Authentication → Allow API access)")
@@ -283,7 +252,7 @@ def favicon_url(icon_url: str, base_url: str) -> str:
 
 
 def overview(base_url: str, token: str) -> dict:
-    """Categories and feeds with unread counts, shaped for the panel:
+    """Categories and feeds with unread counts, shaped for the UI:
     {"totalUnread": n, "categories": [{"id", "label", "unread",
      "feeds": [{"id", "title", "unread", "iconUrl", "htmlUrl"}]}]}"""
     subs = _get_json(base_url, token, "/reader/api/0/subscription/list?output=json")
@@ -366,118 +335,55 @@ def mark_all_read(base_url: str, token: str, stream_id: str, before_ts: int = 0)
              data={"T": write_token(base_url, token), "s": stream_id, "ts": ts_us})
 
 
-# ---------------------------------------------------------------- local state
+# ---------------------------------------------------------------- session
 
-def store_token(token: str) -> None:
-    try:
-        subprocess.run(
-            ["secret-tool", "store", "--label=FreshRSS plugin token",
-             "service", _KEYRING_SERVICE, "account", _KEYRING_ACCOUNT],
-            input=token.encode("utf-8"), check=True, stderr=subprocess.PIPE)
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-        raise FreshRSSError(NO_KEYRING_MESSAGE) from exc
+def _config_path() -> Path:
+    return paths.config_dir() / "config.json"
 
 
-def load_token():
-    result = subprocess.run(
-        ["secret-tool", "lookup", "service", _KEYRING_SERVICE, "account", _KEYRING_ACCOUNT],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    if result.returncode != 0:
-        return None
-    return result.stdout.decode("utf-8").strip() or None
-
-
-def save_json_atomic(path: str, obj) -> None:
-    tmp = path + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(obj, f)
+def save_json_atomic(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj), encoding="utf-8")
     os.replace(tmp, path)
 
 
-def disconnect() -> None:
-    subprocess.run(["secret-tool", "clear", "service", _KEYRING_SERVICE, "account", _KEYRING_ACCOUNT],
-                   check=False)
-    for path in (CONFIG_DIR, STATE_DIR):
-        shutil.rmtree(path, ignore_errors=True)
-
-
 def load_config() -> dict:
-    with open(CONFIG_PATH) as f:
-        return json.load(f)
-
-
-# ---------------------------------------------------------------- CLI
-
-def _main(argv: list) -> dict:
-    if len(argv) < 2:
-        raise FreshRSSError("no command given")
-    command = argv[1]
-
-    if command == "login":
-        if len(argv) < 4:
-            raise FreshRSSError("usage: login <base_url> <username> (API password on stdin)")
-        base_url, username = normalize_base_url(argv[2]), argv[3]
-        # One newline-terminated password per attempt on a persistent stdin
-        # (see the QML Process): readline, never read().
-        api_password = sys.stdin.readline().rstrip("\n")
-        check_is_freshrss(base_url)
-        token = login(base_url, username, api_password)
-        store_token(token)
-        os.makedirs(CONFIG_DIR, exist_ok=True)
-        save_json_atomic(CONFIG_PATH, {"baseUrl": base_url, "username": username})
-        return {"ok": True, "baseUrl": base_url}
-
-    if command == "check-configured":
-        try:
-            cfg = load_config()
-        except (OSError, ValueError):
-            return {"configured": False, "baseUrl": ""}
-        return {"configured": True, "baseUrl": cfg.get("baseUrl", ""), "username": cfg.get("username", "")}
-
-    if command == "disconnect":
-        disconnect()
-        return {"ok": True}
-
-    token = load_token()
-    if token is None:
-        raise FreshRSSError("not logged in")
+    """{"baseUrl", "username"}, or {} when not connected (or the file is damaged)."""
     try:
-        base_url = load_config()["baseUrl"]
-    except (OSError, ValueError, KeyError) as exc:
-        raise FreshRSSError("not configured") from exc
-
-    if command == "overview":
-        return overview(base_url, token)
-    if command == "items":
-        stream = argv[2] if len(argv) > 2 else READING_LIST
-        unread_only = (argv[3] if len(argv) > 3 else "unread") == "unread"
-        continuation = argv[4] if len(argv) > 4 else ""
-        return items(base_url, token, stream, unread_only=unread_only, continuation=continuation)
-    if command == "mark":
-        if len(argv) < 4:
-            raise FreshRSSError("usage: mark <read|unread|star|unstar> <itemId> [itemId...]")
-        action, ids = argv[2], argv[3:]
-        tags = {"read": {"add": READ}, "unread": {"remove": READ},
-                "star": {"add": STARRED}, "unstar": {"remove": STARRED}}
-        if action not in tags:
-            raise FreshRSSError(f"unknown mark action {action}")
-        edit_tag(base_url, token, ids, **tags[action])
-        return {"ok": True, "action": action, "ids": ids}
-    if command == "mark-all-read":
-        stream = argv[2] if len(argv) > 2 else READING_LIST
-        before = int(argv[3]) if len(argv) > 3 else 0
-        mark_all_read(base_url, token, stream, before)
-        return {"ok": True, "stream": stream}
-    raise FreshRSSError(f"unknown command {command}")
+        config = json.loads(_config_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(config, dict) or not isinstance(config.get("baseUrl"), str):
+        return {}
+    return config
 
 
-if __name__ == "__main__":
-    install_watchdog(PROCESS_DEADLINE_S)
+def load_session() -> tuple[str, str]:
+    """(base_url, token) of the saved connection."""
+    base_url = load_config().get("baseUrl")
+    token = secrets.load_token() if base_url else None
+    if not token:
+        raise FreshRSSError("not connected: enter the server address and API password")
+    return base_url, token
+
+
+def connect(base_url: str, username: str, api_password: str) -> dict:
+    """Log in and return the overview. Nothing is saved unless all of it works."""
+    base_url = normalize_base_url(base_url)
+    check_is_freshrss(base_url)
+    token = login(base_url, username, api_password)
+    result = overview(base_url, token)
+    secrets.store_token(token)
     try:
-        print(json.dumps(_main(sys.argv)))
-    except (FreshRSSError, BackendTimeout) as exc:
-        print(json.dumps({"error": str(exc)}))
-        sys.exit(1)
-    except Exception as exc:  # the UI can only read JSON, so report crashes as JSON too
-        print(json.dumps({"error": f"backend error: {exc}"}))
-        sys.exit(1)
+        save_json_atomic(_config_path(), {"baseUrl": base_url, "username": username})
+    except OSError as exc:
+        secrets.clear_token()
+        raise FreshRSSError(f"couldn't save the settings: {exc.strerror or exc}") from exc
+    return result
+
+
+def disconnect() -> None:
+    # The config goes first, so a missing keyring can't keep the user connected.
+    _config_path().unlink(missing_ok=True)
+    secrets.clear_token()

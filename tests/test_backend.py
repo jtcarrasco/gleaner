@@ -1,4 +1,5 @@
 import json
+from http.client import IncompleteRead
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs
 
@@ -17,6 +18,8 @@ def test_normalize_base_url():
     assert fb.normalize_base_url(" rss.example.com/ ") == "https://rss.example.com"
     assert fb.normalize_base_url("https://rss.example.com/api/greader.php") == "https://rss.example.com"
     assert fb.normalize_base_url("https://rss.example.com/i/") == "https://rss.example.com"
+    assert fb.normalize_base_url("host/freshrss/api/greader.php") == "https://host/freshrss"
+    assert fb.normalize_base_url("https://host/freshrss/i/") == "https://host/freshrss"
 
 
 def test_check_is_freshrss_accepts_ok_and_rejects_other_pages():
@@ -97,13 +100,6 @@ def test_mark_all_read_uses_microsecond_timestamp():
         fb.mark_all_read("http://rss", "tok", "user/-/label/Tech", before_ts=1790000000)
     assert captured["data"]["ts"] == 1790000000 * 1_000_000
     assert captured["data"]["s"] == "user/-/label/Tech"
-
-
-def test_store_token_reports_missing_keyring():
-    err = fb.subprocess.CalledProcessError(1, ["secret-tool"])
-    with patch("gleaner.backend.subprocess.run", side_effect=err):
-        with pytest.raises(fb.FreshRSSError, match="no system keyring"):
-            fb.store_token("tok")
 
 
 def test_html_to_text_drops_scripts():
@@ -238,14 +234,11 @@ def test_deadline_holds_against_a_trickling_server():
         server.shutdown()
 
 
-def test_watchdog_interrupts_a_blocked_backend():
-    import signal
-    import time as _time
-    started = _time.monotonic()
-    try:
-        with pytest.raises(fb.BackendTimeout):
-            fb.install_watchdog(1)
-            _time.sleep(5)
-    finally:
-        signal.alarm(0)
-    assert _time.monotonic() - started < 3
+@pytest.mark.parametrize("error", [TimeoutError("timed out"), ConnectionResetError("reset"),
+                                   IncompleteRead(b"")], ids=lambda e: type(e).__name__)
+def test_a_dropped_connection_is_a_plain_error(error):
+    with patch.object(fb, "urlopen", side_effect=error):
+        with pytest.raises(fb.FreshRSSError, match="could not reach"):
+            fb._request("http://rss/api/greader.php/x", token="t")
+        with pytest.raises(fb.FreshRSSError, match="could not reach"):
+            fb.check_is_freshrss("http://rss")
