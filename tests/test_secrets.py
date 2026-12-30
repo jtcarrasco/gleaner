@@ -150,3 +150,28 @@ def test_disconnect_works_even_when_the_keyring_is_gone(ring, server, monkeypatc
     with pytest.raises(backend.FreshRSSError, match="still in the system keyring"):
         backend.disconnect()
     assert backend.load_config() == {}
+
+
+def test_a_token_is_never_paired_with_another_servers_address(ring, server, monkeypatch):
+    import threading
+    monkeypatch.setattr(backend, "login", lambda url, user, password: "token for " + url)
+    backend.connect("https://one", "jason", "pw")
+    saving, resume = threading.Event(), threading.Event()
+    real_save = backend.save_json_atomic
+
+    def slow_save(path, obj):   # the new token is stored, the address isn't yet
+        saving.set()
+        resume.wait(5)
+        real_save(path, obj)
+    monkeypatch.setattr(backend, "save_json_atomic", slow_save)
+    seen = []
+    connecting = threading.Thread(target=backend.connect, args=("https://two", "jason", "pw"))
+    loading = threading.Thread(target=lambda: seen.append(backend.load_session()))
+    connecting.start()
+    assert saving.wait(5)
+    loading.start()
+    loading.join(0.3)
+    resume.set()
+    loading.join(5)
+    connecting.join(5)
+    assert seen == [("https://two", "token for https://two")]

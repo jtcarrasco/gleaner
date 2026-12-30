@@ -3,11 +3,14 @@ run on worker threads and their results come back as signals, always on the
 main thread."""
 import logging
 import time
+from collections import Counter
 
 from PySide6.QtCore import Property, QObject, Qt, QThreadPool, Signal, Slot
 
 from gleaner import backend as default_api
 from gleaner.errors import FreshRSSError
+
+SWITCHING_MESSAGE = "still changing the connection, try again in a moment"
 
 log = logging.getLogger(__name__)
 
@@ -31,7 +34,7 @@ class Backend(QObject):
         super().__init__(parent)
         self._api = api
         self._configured = bool(api.load_config())
-        self._pending = 0
+        self._pending = Counter()  # operations under way, by name
         # Loads run in parallel. Edits run one at a time, in order, so quick
         # toggles on one item can't reach the server the wrong way round.
         self._loads = QThreadPool.globalInstance()
@@ -58,6 +61,7 @@ class Backend(QObject):
             return session == self._session and (current is None or current())
 
         def finish(result, error):
+            self._pending[op] -= 1
             if not is_current():
                 return
             if error is None:
@@ -82,8 +86,8 @@ class Backend(QObject):
             except RuntimeError:
                 pass  # the app is closing and this object is gone
 
-        self._pending += 1
-        if self._pending == 1:
+        self._pending[op] += 1
+        if self._pending.total() == 1:
             self.busyChanged.emit()
         pool.start(task)
 
@@ -92,8 +96,7 @@ class Backend(QObject):
         try:
             finish()
         finally:
-            self._pending -= 1
-            if self._pending == 0:
+            if not self.busy:
                 self.busyChanged.emit()
 
     def shutdown(self, timeout_ms: int = 5000):
@@ -108,7 +111,10 @@ class Backend(QObject):
 
     @Property(bool, notify=busyChanged)
     def busy(self):
-        return self._pending > 0
+        return self._pending.total() > 0
+
+    def _switching(self):
+        return self._pending["connect"] > 0 or self._pending["disconnect"] > 0
 
     def _set_configured(self, value):
         self._configured = value
@@ -118,6 +124,8 @@ class Backend(QObject):
 
     @Slot(str, str, str)
     def connectServer(self, url, user, password):
+        if self._pending["connect"]:
+            return  # the first attempt reports how it went
         requested = _now()
 
         def done(overview):
@@ -134,10 +142,19 @@ class Backend(QObject):
         self._session += 1
         self._forget()
 
-        def disconnected(_=None):
-            self._set_configured(bool(self._api.load_config()))
+        still_configured = False
 
-        self._run(self._edits, "disconnect", self._api.disconnect, disconnected, failed=disconnected)
+        def work():
+            nonlocal still_configured
+            try:
+                self._api.disconnect()
+            finally:  # read here: a connect queued behind this one may save a new login
+                still_configured = bool(self._api.load_config())
+
+        def disconnected(_=None):
+            self._set_configured(still_configured)
+
+        self._run(self._edits, "disconnect", work, disconnected, failed=disconnected)
 
     # ------------------------------------------------------------ loading
 
@@ -193,10 +210,18 @@ class Backend(QObject):
             self._item_state.setdefault(item_id, {"read": False, "starred": False})[key] = value
             report()
 
+        # Queued behind a connect, the edit would go to the new server.
+        if self._switching():
+            report()
+            self.operationFailed.emit(op, SWITCHING_MESSAGE, item_id)
+            return
         self._run(self._edits, op, work, done, item_id=item_id, failed=report)
 
     @Slot(str)
     def markAllRead(self, stream):
+        if self._switching():
+            self.operationFailed.emit("mark-all", SWITCHING_MESSAGE, "")
+            return
         # Up to when the user last saw the list, so newer items stay unread.
         before = int(self._loaded_at.get(stream) or self._overview_at or _now())
 

@@ -4,6 +4,7 @@ FreshRSSError. Every function here blocks: the UI calls them through bridge.py.
 """
 import json
 import os
+import threading
 import time
 from html.parser import HTMLParser
 from http.client import HTTPException, HTTPResponse
@@ -365,6 +366,11 @@ def mark_all_read(base_url: str, token: str, stream_id: str, before_ts: int = 0)
 
 # ---------------------------------------------------------------- session
 
+# The address and token are saved in two places. The lock keeps a reader from
+# seeing one server's address with another server's token.
+_session_lock = threading.Lock()
+
+
 def _config_path() -> Path:
     return paths.config_dir() / "config.json"
 
@@ -389,8 +395,9 @@ def load_config() -> dict:
 
 def load_session() -> tuple[str, str]:
     """(base_url, token) of the saved connection."""
-    base_url = load_config().get("baseUrl")
-    token = secrets.load_token() if base_url else None
+    with _session_lock:
+        base_url = load_config().get("baseUrl")
+        token = secrets.load_token() if base_url else None
     if not token:
         raise FreshRSSError("not connected: enter the server address and API password")
     return base_url, token
@@ -402,16 +409,18 @@ def connect(base_url: str, username: str, api_password: str) -> dict:
     check_is_freshrss(base_url)
     token = login(base_url, username, api_password)
     result = overview(base_url, token)
-    secrets.store_token(token)
-    try:
-        save_json_atomic(_config_path(), {"baseUrl": base_url, "username": username})
-    except OSError as exc:
-        secrets.clear_token()
-        raise FreshRSSError(f"couldn't save the settings: {exc.strerror or exc}") from exc
+    with _session_lock:
+        secrets.store_token(token)
+        try:
+            save_json_atomic(_config_path(), {"baseUrl": base_url, "username": username})
+        except OSError as exc:
+            secrets.clear_token()
+            raise FreshRSSError(f"couldn't save the settings: {exc.strerror or exc}") from exc
     return result
 
 
 def disconnect() -> None:
     # The config goes first, so a missing keyring can't keep the user connected.
-    _config_path().unlink(missing_ok=True)
-    secrets.clear_token()
+    with _session_lock:
+        _config_path().unlink(missing_ok=True)
+        secrets.clear_token()

@@ -254,3 +254,43 @@ def test_qml_can_call_it_and_read_the_results(qtbot, bridge):
     assert got == {"total": 3, "feed": "One", "firstId": "a", "published": 1790000000, "state": True,
                    "configured": True, "sawBusy": True}
     root.deleteLater()
+
+
+def test_edits_made_while_switching_servers_are_refused(qtbot, fake, bridge, log):
+    load(qtbot, bridge)
+    log.events.clear()
+    gate = fake.gates["connect"] = threading.Event()
+    bridge.connectServer("https://other", "jason", "pw")
+    bridge.setRead("a", True)
+    bridge.setStarred("b", False)
+    bridge.markAllRead("feed/1")
+    assert [e[0] for e in log.named("operationFailed")] == ["mark", "star", "mark-all"]
+    assert log.named("itemStateChanged") == [("a", {"read": False}), ("b", {"starred": True})]
+    gate.set()
+    idle(qtbot, bridge)
+    assert fake.named("edit_tag") == [] and fake.named("mark_all_read") == []
+    bridge.setRead("a", True)
+    idle(qtbot, bridge)
+    assert len(fake.named("edit_tag")) == 1
+
+
+def test_a_second_connect_while_one_is_running_is_ignored(qtbot, fake, bridge, log):
+    gate = fake.gates["connect"] = threading.Event()
+    bridge.connectServer("https://one", "jason", "pw")
+    bridge.connectServer("https://two", "jason", "pw")
+    gate.set()
+    idle(qtbot, bridge)
+    assert [c[0] for c in fake.named("connect")] == ["https://one"]
+    assert log.named("configuredChanged") == [(True,)]
+    assert fake.config["baseUrl"] == "https://one"
+
+
+def test_connecting_again_after_a_disconnect_or_failure_works(qtbot, fake, bridge, log):
+    fake.fail["connect"] = [FreshRSSError("x")]
+    bridge.connectServer("https://one", "jason", "pw")
+    idle(qtbot, bridge)
+    bridge.disconnectServer()
+    bridge.connectServer("https://two", "jason", "pw")
+    idle(qtbot, bridge)
+    assert log.named("configuredChanged") == [(False,), (True,)]
+    assert bridge.configured and fake.config["baseUrl"] == "https://two"
