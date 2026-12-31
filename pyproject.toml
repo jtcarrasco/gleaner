@@ -11,8 +11,10 @@ license = "MIT"
 dependencies = [
   "PySide6-Essentials>=6.8",
   "keyring>=25",
-  "SecretStorage>=3.3",
-  "jeepney>=0.8",
+  "SecretStorage>=3.3; sys_platform == 'linux'",
+  "jeepney>=0.8; sys_platform == 'linux'",
+  "truststore>=0.10; sys_platform == 'darwin'",
+  "pyobjc-framework-UserNotifications>=11; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]

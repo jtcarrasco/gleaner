@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 
-from gleaner import app, desktop, paths
+from gleaner import app, desktop, desktop_linux, paths
 from gleaner.instance import SingleInstance
 
 
@@ -36,15 +36,16 @@ def test_reading_the_portal(monkeypatch, replies, expected):
         if args[1] not in replies:
             raise RuntimeError("Requested setting not found")
         return (replies[args[1]],)
-    monkeypatch.setattr(desktop, "_call", call)
-    assert desktop.read_appearance() == expected
+    monkeypatch.setattr(desktop_linux, "_call", call)
+    assert desktop_linux.read_appearance() == expected
 
 
 def test_appearance_reaches_qml_without_blocking(qtbot, monkeypatch):
     def slow():
         time.sleep(0.3)
         return "dark", "#3366ff"
-    monkeypatch.setattr(desktop, "read_appearance", slow)
+    monkeypatch.setattr(desktop.platform, "read_appearance", slow)
+    monkeypatch.setattr(desktop.platform, "ON_MAIN_THREAD", False)
     it = desktop.Desktop()
     started = time.monotonic()
     it.refreshAppearance()
@@ -142,9 +143,9 @@ def test_new_articles_notify_only_when_asked_and_in_the_background(window, monke
 
 def test_the_notification_text(monkeypatch):
     calls = []
-    monkeypatch.setattr(desktop, "_call", lambda address, method, signature, args: calls.append((method, args)) or (7,))
-    first = desktop.send_notification(1, 0)
-    desktop.send_notification(3, first)
+    monkeypatch.setattr(desktop_linux, "_call", lambda address, method, signature, args: calls.append((method, args)) or (7,))
+    first = desktop_linux.send_notification(1, 0)
+    desktop_linux.send_notification(3, first)
     assert [c[0] for c in calls] == ["Notify", "Notify"]
     assert calls[0][1][3:5] == ("Gleaner", "1 new article") and calls[1][1][4] == "3 new articles"
     assert calls[1][1][1] == 7   # replaces the first one
@@ -153,8 +154,8 @@ def test_the_notification_text(monkeypatch):
 def test_the_notification_is_a_valid_dbus_message(monkeypatch):
     from jeepney import new_method_call
     sent = []
-    monkeypatch.setattr(desktop, "_call", lambda *args: sent.append(new_method_call(*args).serialise(1)) or (1,))
-    desktop.send_notification(2, 0)
+    monkeypatch.setattr(desktop_linux, "_call", lambda *args: sent.append(new_method_call(*args).serialise(1)) or (1,))
+    desktop_linux.send_notification(2, 0)
     assert b"2 new articles" in sent[0]
 
 
@@ -173,23 +174,23 @@ def test_the_dbus_connection_stays_open(monkeypatch):
         def close(self):
             self.closed = True
 
-    monkeypatch.setattr(desktop, "_connection", None)
-    monkeypatch.setattr(desktop, "open_dbus_connection", lambda bus: opened.append(Connection()) or opened[-1])
-    monkeypatch.setattr(desktop, "unwrap_msg", lambda message: (1,))
-    desktop.send_notification(1, 0)
-    desktop.send_notification(2, 1)
+    monkeypatch.setattr(desktop_linux, "_connection", None)
+    monkeypatch.setattr(desktop_linux, "open_dbus_connection", lambda bus: opened.append(Connection()) or opened[-1])
+    monkeypatch.setattr(desktop_linux, "unwrap_msg", lambda message: (1,))
+    desktop_linux.send_notification(1, 0)
+    desktop_linux.send_notification(2, 1)
     assert [c.closed for c in opened] == [False]
     opened[0].broken = True
     with pytest.raises(ConnectionResetError):
-        desktop.send_notification(3, 1)
-    desktop.send_notification(3, 1)   # a lost connection is replaced
+        desktop_linux.send_notification(3, 1)
+    desktop_linux.send_notification(3, 1)   # a lost connection is replaced
     assert [c.closed for c in opened] == [True, False]
 
 
 def test_a_desktop_without_notifications_is_fine(qtbot, monkeypatch):
     def fail(*args):
         raise RuntimeError("no service")
-    monkeypatch.setattr(desktop, "_call", fail)
+    monkeypatch.setattr(desktop_linux, "_call", fail)
     it = desktop.Desktop()
     it.notify(3)
     it.refreshAppearance()
