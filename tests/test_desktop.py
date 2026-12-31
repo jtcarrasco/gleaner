@@ -151,7 +151,7 @@ def test_the_notification_text(monkeypatch):
 def test_the_notification_is_a_valid_dbus_message(monkeypatch):
     from jeepney import new_method_call
     sent = []
-    monkeypatch.setattr(desktop, "_call", lambda *args: sent.append(new_method_call(*args).serialize(1)) or (1,))
+    monkeypatch.setattr(desktop, "_call", lambda *args: sent.append(new_method_call(*args).serialise(1)) or (1,))
     desktop.send_notification(2, 0)
     assert b"2 new articles" in sent[0]
 
