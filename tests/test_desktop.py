@@ -156,6 +156,34 @@ def test_the_notification_is_a_valid_dbus_message(monkeypatch):
     assert b"2 new articles" in sent[0]
 
 
+def test_the_dbus_connection_stays_open(monkeypatch):
+    """GNOME takes a notification down when the app that sent it disconnects."""
+    opened = []
+
+    class Connection:
+        closed = broken = False
+
+        def send_and_get_reply(self, message, timeout):
+            if self.broken:
+                raise ConnectionResetError
+            return message
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(desktop, "_connection", None)
+    monkeypatch.setattr(desktop, "open_dbus_connection", lambda bus: opened.append(Connection()) or opened[-1])
+    monkeypatch.setattr(desktop, "unwrap_msg", lambda message: (1,))
+    desktop.send_notification(1, 0)
+    desktop.send_notification(2, 1)
+    assert [c.closed for c in opened] == [False]
+    opened[0].broken = True
+    with pytest.raises(ConnectionResetError):
+        desktop.send_notification(3, 1)
+    desktop.send_notification(3, 1)   # a lost connection is replaced
+    assert [c.closed for c in opened] == [True, False]
+
+
 def test_a_desktop_without_notifications_is_fine(qtbot, monkeypatch):
     def fail(*args):
         raise RuntimeError("no service")

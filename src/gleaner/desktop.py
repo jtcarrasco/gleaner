@@ -21,9 +21,22 @@ _NOTIFICATIONS = DBusAddress("/org/freedesktop/Notifications", bus_name="org.fre
                              interface="org.freedesktop.Notifications")
 
 
+# One connection for as long as the app runs: GNOME takes a notification down
+# when its sender disconnects. Only Desktop's single worker thread uses it.
+_connection = None
+
+
 def _call(address, method, signature, args):
-    with open_dbus_connection(bus="SESSION") as connection:
-        return unwrap_msg(connection.send_and_get_reply(new_method_call(address, method, signature, args), timeout=3))
+    global _connection
+    if _connection is None:
+        _connection = open_dbus_connection(bus="SESSION")
+    try:
+        reply = _connection.send_and_get_reply(new_method_call(address, method, signature, args), timeout=3)
+    except Exception:
+        _connection.close()
+        _connection = None
+        raise
+    return unwrap_msg(reply)
 
 
 def _setting(key):
