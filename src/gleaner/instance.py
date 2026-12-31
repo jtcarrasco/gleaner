@@ -1,5 +1,6 @@
 """One window per user: a second launch asks the first to come forward."""
 import os
+import tempfile
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
@@ -10,6 +11,10 @@ from gleaner import paths
 
 def socket_path() -> Path:
     runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime and paths.MAC:
+        # Private to the user, and short: a socket's path may only be 103
+        # characters, which a long username would pass in the settings folder.
+        return Path(tempfile.gettempdir(), f"{paths.APP_ID}.sock")
     if not runtime:
         return paths.state_dir() / f"{paths.APP_ID}.sock"
     flatpak = os.environ.get("FLATPAK_ID")

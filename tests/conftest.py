@@ -12,7 +12,22 @@ from fakes import FakeBackend  # noqa: E402
 from gleaner import app  # noqa: E402
 from gleaner import desktop as desktop_module  # noqa: E402
 from gleaner import bridge as bridge_module  # noqa: E402
+from gleaner import paths, secrets  # noqa: E402
 from gleaner.bridge import Backend  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def nothing_real(tmp_path, monkeypatch):
+    """No test touches the user's own files or login, on either system. Tests
+    see Linux unless they ask for a Mac."""
+    monkeypatch.setattr(paths, "MAC", False)
+    for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
+        monkeypatch.setenv(name, str(tmp_path / name.lower()))
+
+    def no_keyring():
+        raise RuntimeError("a test reached for the real keyring")
+    monkeypatch.setattr(secrets, "real_keyring", secrets._keyring, raising=False)
+    monkeypatch.setattr(secrets, "_keyring", no_keyring)
 
 
 class FakeDesktop(desktop_module.Desktop):

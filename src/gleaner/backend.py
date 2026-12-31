@@ -5,6 +5,7 @@ FreshRSSError. Every function here blocks: the UI calls them through bridge.py.
 import json
 import os
 import re
+import ssl
 import threading
 import time
 from html.parser import HTMLParser
@@ -12,7 +13,7 @@ from http.client import HTTPException, HTTPResponse
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlparse
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 from gleaner import paths, secrets
 from gleaner.errors import NO_KEYRING_MESSAGE, FreshRSSError  # noqa: F401
@@ -210,7 +211,16 @@ class _SameServerRedirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-_opener = build_opener(_SameServerRedirects)
+def tls_handlers() -> list:
+    """On a Mac, trust what the system trusts, including a certificate
+    authority the user added to the Keychain. On Linux Python already does."""
+    if not paths.MAC:
+        return []
+    import truststore
+    return [HTTPSHandler(context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))]
+
+
+_opener = build_opener(_SameServerRedirects, *tls_handlers())
 
 
 def urlopen(request: Request, timeout: int):

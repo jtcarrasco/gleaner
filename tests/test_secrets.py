@@ -85,7 +85,7 @@ def test_no_keyring_gives_a_plain_message(monkeypatch, error):
 
 def test_only_the_secret_service_is_ever_used():
     from keyring.backends import SecretService
-    assert isinstance(secrets._keyring(), SecretService.Keyring)
+    assert isinstance(secrets.real_keyring(), SecretService.Keyring)
 
 
 def test_connect_saves_the_address_and_keeps_the_token_out_of_files(ring, server, tmp_path):
