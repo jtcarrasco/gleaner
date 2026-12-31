@@ -168,6 +168,7 @@ Item {
   }
   function loadMore() { loadItems(true) }
   function refresh() {
+    clearError()
     backend.refresh()
     loadItems(false)
   }

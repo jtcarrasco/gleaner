@@ -203,6 +203,11 @@ def urlopen(request: Request, timeout: int):
     return _opener.open(request, timeout=timeout)
 
 
+def _reason(exc: URLError) -> str:
+    """Why a connection failed, without "[Errno 111]"."""
+    return getattr(exc.reason, "strerror", None) or str(exc.reason)
+
+
 def _request(url: str, *, token: str = None, data: dict = None, timeout: int = 15) -> bytes:
     headers = {}
     if token:
@@ -220,7 +225,7 @@ def _request(url: str, *, token: str = None, data: dict = None, timeout: int = 1
             raise FreshRSSError("not authorized: check the username and API password") from exc
         raise FreshRSSError(f"request failed: HTTP {exc.code}") from exc
     except URLError as exc:
-        raise FreshRSSError(f"could not reach server: {exc.reason}") from exc
+        raise FreshRSSError(f"could not reach server: {_reason(exc)}") from exc
     except (OSError, HTTPException) as exc:  # dropped or timed out mid-response
         raise FreshRSSError("could not reach server: the connection was interrupted") from exc
 
@@ -252,7 +257,7 @@ def check_is_freshrss(base_url: str) -> None:
         raise FreshRSSError(f"{base_url} doesn't look like a FreshRSS server "
                             f"(its /api/greader.php answered HTTP {exc.code})") from exc
     except URLError as exc:
-        raise FreshRSSError(f"could not reach {base_url} ({exc.reason})") from exc
+        raise FreshRSSError(f"could not reach {base_url} ({_reason(exc)})") from exc
     except (OSError, HTTPException) as exc:
         raise FreshRSSError(f"could not reach {base_url} (the connection was interrupted)") from exc
     if raw.strip() != b"OK":

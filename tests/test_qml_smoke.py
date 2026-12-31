@@ -195,3 +195,16 @@ def test_filled_buttons_have_readable_text(window):
         return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
     light, dark = sorted((luminance(text), luminance(QColor(fill))), reverse=True)
     assert (light + 0.05) / (dark + 0.05) >= 4.5
+
+
+def test_refreshing_by_hand_clears_an_old_error(window):
+    w = window()
+    w.fake.fail["edit_tag"] = [FreshRSSError("could not reach server")]
+    w.reader.openArticle(0)
+    w.idle()
+    w.bridge.refresh()   # the timer's refresh: the user may not have seen it yet
+    w.idle()
+    assert w.shown("errorBar")
+    w.reader.refresh()
+    w.idle()
+    assert not w.shown("errorBar")

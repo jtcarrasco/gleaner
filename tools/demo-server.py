@@ -6,6 +6,7 @@ API password "demo". Everything resets when it stops.
   GET /demo/new?n=3   three new articles arrive
   GET /demo/break     every request fails until /demo/fix
   GET /demo/log       the edits received so far"""
+import colorsys
 import json
 import sys
 import time
@@ -30,6 +31,10 @@ BODY = ("<p>%s is one of those things that looks simple until you try to explain
         "<p>If you only take one idea from this: give it a week before you decide. The first day tells you what is "
         "new, and the seventh tells you what is useful.</p>")
 HUES = [28, 205, 150, 260, 340, 185, 45]
+
+
+def color(hue, saturation, lightness):
+    return "#" + "".join(f"{round(c * 255):02x}" for c in colorsys.hls_to_rgb(hue / 360, lightness, saturation))
 
 
 class Demo:
@@ -73,8 +78,8 @@ class Handler(BaseHTTPRequestHandler):
             n = int(url.path.split("/")[2])
             h = HUES[n % 7]
             return self.reply(f'<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160"><rect width="160" height="160" '
-                              f'fill="hsl({h},45%,72%)"/><circle cx="{40 + n * 37 % 80}" cy="52" r="20" fill="hsl({h},70%,90%)"/>'
-                              f'<path d="M0 118L50 {70 + n % 4 * 9}L92 112L124 84L160 116V160H0Z" fill="hsl({h},38%,38%)"/></svg>',
+                              f'fill="{color(h, .45, .72)}"/><circle cx="{40 + n * 37 % 80}" cy="52" r="20" fill="{color(h, .7, .9)}"/>'
+                              f'<path d="M0 118L50 {70 + n % 4 * 9}L92 112L124 84L160 116V160H0Z" fill="{color(h, .38, .38)}"/></svg>',
                               kind="image/svg+xml")
         if demo.broken:
             return self.reply("broken on purpose", 503)

@@ -1,5 +1,6 @@
 import json
 from http.client import IncompleteRead
+from urllib.error import URLError
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs
 
@@ -242,3 +243,15 @@ def test_a_dropped_connection_is_a_plain_error(error):
             fb._request("http://rss/api/greader.php/x", token="t")
         with pytest.raises(fb.FreshRSSError, match="could not reach"):
             fb.check_is_freshrss("http://rss")
+
+
+def test_a_refused_connection_has_no_error_number():
+    refused = URLError(ConnectionRefusedError(111, "Connection refused"))
+    with patch.object(fb, "urlopen", side_effect=refused):
+        with pytest.raises(fb.FreshRSSError, match=r"^could not reach server: Connection refused$"):
+            fb._request("http://rss/x")
+        with pytest.raises(fb.FreshRSSError, match=r"^could not reach http://rss \(Connection refused\)$"):
+            fb.check_is_freshrss("http://rss")
+    with patch.object(fb, "urlopen", side_effect=URLError("no host given")):
+        with pytest.raises(fb.FreshRSSError, match="no host given"):
+            fb._request("http://rss/x")
