@@ -1,5 +1,7 @@
 """How Gleaner behaves on a Mac. Most of it is checked on Linux too; what
 needs the real system is marked mac_only."""
+import http.server
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -121,9 +123,22 @@ def test_https_works():
 
 
 @mac_only
-def test_bad_certificates_are_refused():
-    with pytest.raises(URLError, match="(?i)certificate"):
-        backend.urlopen(Request("https://self-signed.badssl.com"), timeout=10)
+def test_bad_certificates_are_refused(tmp_path):
+    key, cert = tmp_path / "key.pem", tmp_path / "cert.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=localhost",
+                    "-keyout", key, "-out", cert], check=True, capture_output=True)
+    server = http.server.HTTPServer(("127.0.0.1", 0), http.server.SimpleHTTPRequestHandler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(URLError) as caught:
+            backend.urlopen(Request(f"https://localhost:{server.server_port}"), timeout=10)
+        assert isinstance(caught.value.reason, ssl.SSLCertVerificationError)
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 # ------------------------------------------------------------ colors, keys, wording
