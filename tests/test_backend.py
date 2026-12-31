@@ -27,7 +27,7 @@ def test_check_is_freshrss_accepts_ok_and_rejects_other_pages():
     with patch.object(fb, "urlopen", return_value=fake_response(b"OK")):
         fb.check_is_freshrss("http://rss")
     with patch.object(fb, "urlopen", return_value=fake_response(b"<html>glance</html>")):
-        with pytest.raises(fb.FreshRSSError, match="API isn't enabled"):
+        with pytest.raises(fb.FreshRSSError, match="not as a FreshRSS API"):
             fb.check_is_freshrss("http://rss")
 
 

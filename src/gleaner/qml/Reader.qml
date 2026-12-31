@@ -50,6 +50,7 @@ Item {
   // ---- Messages
   property string errorText: ""
   property string errorOp: ""
+  property bool itemsFailed: false   // the last load of the list
   property bool connecting: false
   property string setupError: ""
   property bool confirmDisconnect: false
@@ -57,6 +58,7 @@ Item {
   Component.onCompleted: if (backend.configured) start()
 
   function start() {
+    buildSidebar()
     backend.refresh()
     openStream(readingList, "All articles")
     view = "home"
@@ -163,6 +165,7 @@ Item {
     if (more && (continuation === "" || itemsLoading)) return
     itemsLoading = true
     loadingMore = more
+    itemsFailed = false
     if (errorOp === "items") clearError()
     backend.loadItems(streamId, unreadOnly, more ? continuation : "")
   }
@@ -189,7 +192,10 @@ Item {
                      summary: it.summary, thumbnail: it.thumbnail })
     })
     continuation = page.continuation
-    if (cursor < 0 && items.count > 0) cursor = 0
+    if (cursor >= 0 || items.count === 0) return
+    var open = article ? indexById[article.itemId] : undefined
+    // -1 while the open article isn't listed any more: "next" is then the first.
+    cursor = open !== undefined ? open : articleShown ? -1 : 0
   }
   function copyOf(index) {
     var row = items.get(index), copy = {}
@@ -338,6 +344,7 @@ Item {
       root.settingsOpen = false
       if (configured) {
         root.setupError = ""
+        root.buildSidebar()
         root.openStream(root.readingList, "All articles")
         root.view = "home"
       }
@@ -345,6 +352,9 @@ Item {
     function onOverviewReady(overview) {
       if (root.errorOp === "refresh") root.clearError()
       root.takeOverview(overview)
+      // The server is back, or something arrived in a list that was empty.
+      if (root.items.count === 0 && !root.itemsLoading
+          && (root.itemsFailed || (root.unreadOnly && root.counts[root.streamId] > 0))) root.loadItems(false)
     }
     function onItemsReady(stream, page) { if (stream === root.streamId) root.takePage(page) }
     function onItemStateChanged(id, state) { for (var key in state) root.show(id, key, state[key]) }
@@ -356,7 +366,7 @@ Item {
     function onOperationFailed(op, message, id) {
       if (op === "connect") { root.connecting = false; root.setupError = message; return }
       if (op === "disconnect") { root.setupError = message; return }
-      if (op === "items") root.itemsLoading = false
+      if (op === "items") { root.itemsLoading = false; root.itemsFailed = true }
       root.errorOp = op
       root.errorText = message
     }

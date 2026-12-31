@@ -25,11 +25,18 @@ ColumnLayout {
     }
   }
 
+  // Rows grow with the desktop's font: a two-line title and the feed's name.
+  FontMetrics { id: bodyFont; font.pixelSize: Theme.body; font.bold: true }
+  FontMetrics { id: smallFont; font.pixelSize: Theme.small }
+  readonly property real textHeight: 2 * bodyFont.height + 3 + smallFont.height
+  readonly property int rowHeight: Math.max(76, Math.ceil(textHeight) + 16)
+
   Text {
+    objectName: "emptyText"
     Layout.fillWidth: true
     Layout.margins: 24
     visible: root.reader.items.count === 0
-    text: root.reader.itemsLoading ? "Loading..." : root.reader.errorOp === "items" ? "Couldn't load this list."
+    text: root.reader.itemsLoading ? "Loading..." : root.reader.itemsFailed ? "Couldn't load this list."
       : root.reader.unreadOnly ? "Nothing unread here." : "No articles here."
     textFormat: Text.PlainText
     horizontalAlignment: Text.AlignHCenter
@@ -69,7 +76,7 @@ ColumnLayout {
       readonly property bool current: ListView.isCurrentItem
 
       width: ListView.view.width
-      height: 76
+      height: root.rowHeight
       focusPolicy: Qt.TabFocus
       Accessible.name: title + ", " + feedTitle + (read ? "" : ", unread") + (starred ? ", starred" : "")
       onClicked: root.reader.openArticle(index)

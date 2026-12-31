@@ -4,6 +4,7 @@ FreshRSSError. Every function here blocks: the UI calls them through bridge.py.
 """
 import json
 import os
+import re
 import threading
 import time
 from html.parser import HTMLParser
@@ -25,15 +26,13 @@ STARRED = "user/-/state/com.google/starred"
 
 def normalize_base_url(base_url: str) -> str:
     """Accept what people paste: add https:// when missing, drop a trailing
-    slash and a pasted /api/greader.php or /i/ web path."""
+    slash and what follows the server's own address: /api/greader.php, or the
+    web page's /i/ with whatever it was showing."""
     url = base_url.strip()
     if url and "://" not in url:
         url = "https://" + url
-    url = url.rstrip("/")
-    for suffix in ("/api/greader.php", "/i"):
-        if url.endswith(suffix):
-            url = url[: -len(suffix)]
-    return url.rstrip("/")
+    url = re.sub(r"[?#].*", "", url, flags=re.DOTALL).rstrip("/")
+    return re.sub(r"(/api/greader\.php|/i(/index\.php)?)$", "", url).rstrip("/")
 
 
 def api_url(base_url: str, path: str) -> str:
@@ -88,13 +87,27 @@ class _FirstImage(HTMLParser):
 _UNSUPPORTED_IMAGE = (".avif", ".heic", ".heif")
 
 
+def _path(url: str) -> str:
+    """The lowercase path of an address from a feed, "" if it is malformed."""
+    try:
+        return urlparse(url).path.lower()
+    except ValueError:
+        return ""
+
+
+def web_url(url: str, base: str = "") -> str:
+    """The full http(s) address, or "" for anything else. Feeds contain
+    addresses urllib refuses to parse; one of them must not lose the rest."""
+    try:
+        url = urljoin(base, url.strip())
+        return url if is_web_url(url) else ""
+    except ValueError:
+        return ""
+
+
 def _usable_image(url: str, base: str) -> str:
-    url = urljoin(base, url.strip()) if url else ""
-    if not url.startswith(("http://", "https://")):
-        return ""
-    if urlparse(url).path.lower().endswith(_UNSUPPORTED_IMAGE):
-        return ""
-    return url
+    url = web_url(url, base) if url else ""
+    return "" if _path(url).endswith(_UNSUPPORTED_IMAGE) else url
 
 
 def thumbnail_url(item: dict, html: str, link: str) -> str:
@@ -103,13 +116,13 @@ def thumbnail_url(item: dict, html: str, link: str) -> str:
     for enc in item.get("enclosure") or []:
         href = enc.get("href") or ""
         if (enc.get("type") or "").startswith("image") or \
-                urlparse(href).path.lower().endswith((".jpg", ".jpeg", ".png", ".gif", ".webp")):
+                _path(href).endswith((".jpg", ".jpeg", ".png", ".gif", ".webp")):
             url = _usable_image(href, link)
             if url:
                 return url
     if html:
         finder = _FirstImage()
-        finder.feed(html)
+        finder.feed(html[:MAX_HTML_CHARS])
         return _usable_image(finder.src, link)
     return ""
 
@@ -126,6 +139,7 @@ def html_to_text(fragment: str) -> str:
         return ""
     parser = _TextExtractor()
     parser.feed(fragment[:MAX_HTML_CHARS])
+    parser.close()  # hands over text it was holding back, like a final "Q&A"
     lines = [" ".join(line.split()) for line in "".join(parser.parts).splitlines()]
     text = "\n".join(lines)
     while "\n\n\n" in text:
@@ -241,7 +255,10 @@ def _get_json(base_url: str, token: str, path: str) -> dict:
 # ---------------------------------------------------------------- API
 
 def is_web_url(url: str) -> bool:
-    return urlparse(url).scheme in ("http", "https")
+    try:
+        return urlparse(url).scheme in ("http", "https")
+    except ValueError:
+        return False
 
 
 def check_is_freshrss(base_url: str) -> None:
@@ -261,8 +278,8 @@ def check_is_freshrss(base_url: str) -> None:
     except (OSError, HTTPException) as exc:
         raise FreshRSSError(f"could not reach {base_url} (the connection was interrupted)") from exc
     if raw.strip() != b"OK":
-        raise FreshRSSError(f"{base_url} answered, but its FreshRSS API isn't enabled "
-                            "(Settings → Authentication → Allow API access)")
+        raise FreshRSSError(f"{base_url} answered, but not as a FreshRSS API. Check the address, "
+                            "and that API access is on (Settings → Authentication → Allow API access)")
 
 
 def login(base_url: str, username: str, api_password: str) -> str:
@@ -287,10 +304,11 @@ def favicon_url(icon_url: str, base_url: str) -> str:
     proxy. Rebuild it on the address the user connected with."""
     if not icon_url:
         return ""
-    parts = urlparse(urljoin(base_url + "/", icon_url))
+    icon_url = web_url(icon_url, base_url + "/")
+    parts = urlparse(icon_url)
     if parts.path.endswith("/f.php"):
         return base_url + "/f.php" + ("?" + parts.query if parts.query else "")
-    return parts.geturl() if is_web_url(parts.geturl()) else ""
+    return icon_url
 
 
 def overview(base_url: str, token: str) -> dict:
@@ -312,7 +330,7 @@ def overview(base_url: str, token: str) -> dict:
         entry["feeds"].append({
             "id": sub.get("id"), "title": sub.get("title") or "",
             "unread": unread.get(sub.get("id"), 0),
-            "iconUrl": favicon_url(sub.get("iconUrl") or "", base_url), "htmlUrl": html_url if is_web_url(html_url) else ""})
+            "iconUrl": favicon_url(sub.get("iconUrl") or "", base_url), "htmlUrl": web_url(html_url)})
     for cat in categories.values():
         if not cat["unread"]:
             cat["unread"] = sum(f["unread"] for f in cat["feeds"])
@@ -350,7 +368,7 @@ def items(base_url: str, token: str, stream_id: str, *, unread_only: bool = True
             "author": it.get("author") or "",
             # Feed-supplied: only web links, so "open in browser" can't launch
             # file:// or app-handler URLs from a hostile feed.
-            "url": link if is_web_url(link) else "",
+            "url": web_url(link),
             "feedId": origin.get("streamId") or "",
             "feedTitle": origin.get("title") or "",
             "read": READ in cats,

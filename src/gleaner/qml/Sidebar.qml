@@ -5,6 +5,9 @@ ListView {
   id: list
   required property var reader
 
+  FontMetrics { id: bodyFont; font.pixelSize: Theme.body; font.bold: true }
+  readonly property int rowHeight: Math.max(36, Math.ceil(bodyFont.height) + 14)
+
   clip: true
   topMargin: 8
   bottomMargin: 8
@@ -37,7 +40,7 @@ ListView {
     readonly property bool current: list.reader.homeShown ? list.reader.homeCursor === index : list.reader.streamId === modelData.streamId
 
     width: ListView.view.width
-    height: 36
+    height: list.rowHeight
     Accessible.name: modelData.label + (unread > 0 ? ", " + unread + " unread" : "")
     onClicked: list.reader.openStream(modelData.streamId, modelData.label)
 

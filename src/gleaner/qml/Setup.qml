@@ -92,6 +92,11 @@ Flickable {
     }
     Label { text: "Server address" }
     Field { id: urlField; objectName: "urlField"; label: "Server address"; placeholderText: "https://rss.example.com"; text: root.reader.backend.serverUrl; inputMethodHints: Qt.ImhUrlCharactersOnly }
+    Note {
+      objectName: "httpNote"
+      visible: /^\s*http:\/\/(?!(localhost|127\.0\.0\.1)([:\/]|\s*$))/i.test(urlField.text)
+      text: "This address isn't encrypted. Others on the network could read your API password."
+    }
     Label { text: "Username" }
     Field { id: userField; objectName: "userField"; label: "Username"; text: root.reader.backend.username }
     Label { text: "API password" }

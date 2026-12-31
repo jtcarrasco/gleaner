@@ -39,7 +39,19 @@ ApplicationWindow {
     else keys.forceActiveFocus()
   }
   Component.onCompleted: placeFocus()
-  Connections { target: reader; function onShowSetupChanged() { window.placeFocus() } }
+  // A button that hides or can't be used any more must not keep the keys.
+  function rescueFocus() {
+    var item = window.activeFocusItem
+    if (!item || !item.visible || !item.enabled) placeFocus()
+  }
+  Connections {
+    target: reader
+    function onShowSetupChanged() { window.placeFocus() }
+    function onErrorTextChanged() { Qt.callLater(window.rescueFocus) }
+    function onViewChanged() { Qt.callLater(window.rescueFocus) }
+    function onArticleChanged() { Qt.callLater(window.rescueFocus) }
+    function onItemsLoadingChanged() { Qt.callLater(window.rescueFocus) }
+  }
 
   component Divider: Rectangle { color: Theme.line; Layout.fillHeight: true; implicitWidth: 1 }
 
@@ -56,6 +68,8 @@ ApplicationWindow {
         return
       }
       event.accepted = reader.handleKey(event.key, event.text, event.isAutoRepeat)
+      // Enter and Space belong to the article again, not to the button used before.
+      if (event.accepted && !reader.showSetup) keys.forceActiveFocus()
     }
 
     ColumnLayout {
@@ -153,6 +167,7 @@ ApplicationWindow {
         spacing: 0
 
         Sidebar {
+          id: sidebar
           objectName: "sidebar"
           visible: window.wide || reader.view === "home"
           Layout.fillWidth: !window.wide
@@ -167,7 +182,7 @@ ApplicationWindow {
           Layout.preferredWidth: Math.round(Math.max(380, window.width * 0.32))
           Layout.fillHeight: true
           color: Theme.pane
-          ArticleList { objectName: "articleList"; anchors.fill: parent; reader: reader }
+          ArticleList { id: articles; objectName: "articleList"; anchors.fill: parent; reader: reader }
         }
         Divider { visible: window.wide }
         Rectangle {

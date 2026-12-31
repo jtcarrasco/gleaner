@@ -58,7 +58,7 @@ def raise_window(window: QWindow, token: str) -> None:
     if token:
         os.environ["XDG_ACTIVATION_TOKEN"] = token  # Wayland only lets a window forward with one
     window.setWindowStates(window.windowStates() & ~Qt.WindowState.WindowMinimized)
-    window.show()
+    window.setVisible(True)  # show() would also un-maximize it
     window.raise_()
     window.requestActivate()
 

@@ -1,6 +1,6 @@
 # Gleaner
 
-A FreshRSS reader for the Linux desktop that you can drive entirely from the keyboard.
+A keyboard-first FreshRSS reader for the Linux desktop.
 
 Gleaner is an independent client. Not affiliated with or endorsed by the FreshRSS project.
 
