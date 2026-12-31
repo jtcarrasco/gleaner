@@ -183,6 +183,14 @@ Flickable {
         verticalAlignment: Text.AlignVCenter
       }
     }
+    Note {
+      objectName: "notifyHint"
+      visible: text !== ""
+      text: root.reader.desktop.notifyHint
+      color: Theme.danger
+      Accessible.role: Accessible.AlertMessage
+      Accessible.name: text
+    }
     Note { text: "Gleaner checks every 5 minutes while it's open, and only tells you when its window is in the background." }
     KeysHelp { id: help; mac: root.reader.desktop.mac; objectName: "keysHelp"; Layout.topMargin: 24; Layout.fillWidth: true }
   }

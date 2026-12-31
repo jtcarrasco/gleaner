@@ -206,3 +206,104 @@ def test_the_key_list_is_unchanged_on_linux(window):
 def test_setup_names_where_the_login_is_kept(window, monkeypatch, on_mac, words):
     monkeypatch.setattr(paths, "MAC", on_mac)
     assert words in window(FakeBackend(configured=False)).find("tokenNote").property("text")
+
+
+# ------------------------------------------------------------ notifications
+
+class Center:
+    """Stands in for UNUserNotificationCenter."""
+    def __init__(self, allowed=True):
+        self.allowed, self.asked, self.sent = allowed, 0, []
+
+    def requestAuthorizationWithOptions_completionHandler_(self, options, done):
+        self.asked += 1
+        threading.Thread(target=done, args=(self.allowed, None)).start()   # macOS answers on its own thread
+
+    def addNotificationRequest_withCompletionHandler_(self, request, done):
+        self.sent.append(request)
+
+
+class Content:
+    @classmethod
+    def alloc(cls):
+        return cls()
+
+    def init(self):
+        return self
+
+    def setTitle_(self, title):
+        self.title = title
+
+
+@pytest.fixture
+def center(mac, monkeypatch):
+    center, bundle = Center(), SimpleNamespace(bundleIdentifier=lambda: paths.APP_ID)
+    center.bundle = bundle
+    monkeypatch.setitem(sys.modules, "Foundation", SimpleNamespace(NSBundle=SimpleNamespace(mainBundle=lambda: bundle)))
+    monkeypatch.setitem(sys.modules, "UserNotifications", SimpleNamespace(
+        UNUserNotificationCenter=SimpleNamespace(currentNotificationCenter=lambda: center),
+        UNMutableNotificationContent=Content, UNAuthorizationOptionAlert=4,
+        UNNotificationRequest=SimpleNamespace(
+            requestWithIdentifier_content_trigger_=lambda name, content, trigger: (name, content.title))))
+    monkeypatch.setattr(desktop, "platform", desktop_mac)
+    return center
+
+
+def test_permission_is_asked_for_only_when_turned_on(qtbot, center):
+    it = desktop.Desktop()
+    it.refreshAppearance()
+    qtbot.wait(50)
+    assert center.asked == 0
+    it.notifyNew = True
+    qtbot.wait(50)
+    assert center.asked == 1 and it.notifyNew is True and it.notifyHint == ""
+
+
+def test_refused_permission_turns_the_switch_off_and_says_why(qtbot, center):
+    center.allowed = False
+    it = desktop.Desktop()
+    it.notifyNew = True
+    qtbot.waitUntil(lambda: it.notifyNew is False)
+    assert it.notifyHint == "Notifications are off for Gleaner in System Settings."
+    center.allowed = True
+    it.notifyNew = True
+    qtbot.wait(50)
+    assert it.notifyNew is True and it.notifyHint == ""
+
+
+def test_permission_taken_back_later_is_noticed(qtbot, center):
+    it = desktop.Desktop()
+    it.notifyNew = True
+    qtbot.wait(50)
+    center.allowed = False
+    it.refreshAppearance()    # what coming back to the window does
+    qtbot.waitUntil(lambda: it.notifyNew is False)
+    assert it.notifyHint != ""
+
+
+def test_mac_notifications_replace_each_other(qtbot, center):
+    it = desktop.Desktop()
+    it.notify(1)
+    it.notify(3)
+    qtbot.waitUntil(lambda: len(center.sent) == 2)
+    assert center.sent == [("new-articles", "1 new article"), ("new-articles", "3 new articles")]
+
+
+def test_nothing_is_sent_outside_the_app_bundle(qtbot, center):
+    """From source the process is Python's, and macOS would end it for asking."""
+    center.bundle.bundleIdentifier = lambda: "org.python.python"
+    it = desktop.Desktop()
+    it.notify(1)
+    it.notifyNew = True
+    qtbot.waitUntil(lambda: it.notifyNew is False)
+    assert center.sent == [] and center.asked == 0
+    assert it.notifyHint == "Notifications only work in the installed app."
+
+
+def test_setup_shows_the_hint(window):
+    w = window()
+    w.reader.setProperty("settingsOpen", True)
+    assert not w.shown("notifyHint")
+    w.desktop._set_hint("Notifications are off for Gleaner in System Settings.")
+    w.idle()
+    assert w.shown("notifyHint")

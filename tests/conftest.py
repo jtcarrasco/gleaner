@@ -11,6 +11,7 @@ from PySide6.QtQml import QQmlExpression, qmlContext  # noqa: E402
 from fakes import FakeBackend  # noqa: E402
 from gleaner import app  # noqa: E402
 from gleaner import desktop as desktop_module  # noqa: E402
+from gleaner import desktop_linux  # noqa: E402
 from gleaner import bridge as bridge_module  # noqa: E402
 from gleaner import paths, secrets  # noqa: E402
 from gleaner.bridge import Backend  # noqa: E402
@@ -21,6 +22,7 @@ def nothing_real(tmp_path, monkeypatch):
     """No test touches the user's own files or login, on either system. Tests
     see Linux unless they ask for a Mac."""
     monkeypatch.setattr(paths, "MAC", False)
+    monkeypatch.setattr(desktop_module, "platform", desktop_linux)
     for name in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"):
         monkeypatch.setenv(name, str(tmp_path / name.lower()))
 

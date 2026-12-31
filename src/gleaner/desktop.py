@@ -20,7 +20,9 @@ log = logging.getLogger(__name__)
 class Desktop(QObject):
     appearanceChanged = Signal()
     notifyNewChanged = Signal()
+    notifyHintChanged = Signal()
     _read = Signal(str, str)
+    _permission = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -30,6 +32,8 @@ class Desktop(QObject):
         self._pool = QThreadPool(self)
         self._pool.setMaxThreadCount(1)
         self._read.connect(self._set_appearance, Qt.ConnectionType.QueuedConnection)
+        self._permission.connect(self._take_permission, Qt.ConnectionType.QueuedConnection)
+        self._notify_hint = ""
         self._notify_new = self._load().get("notifyNew") is True
 
     @Property(bool, constant=True)
@@ -59,6 +63,8 @@ class Desktop(QObject):
                 self._read.emit(*platform.read_appearance())
             except RuntimeError:
                 pass  # the app is closing
+        if self._notify_new:
+            self._check_permission()   # it can be taken back in System Settings
         if platform.ON_MAIN_THREAD:
             task()
         else:
@@ -90,8 +96,37 @@ class Desktop(QObject):
             self._notify_new = value
             self._save()
             self.notifyNewChanged.emit()
+            if value:
+                self._set_hint("")
+                self._check_permission()
 
     notifyNew = Property(bool, _get_notify_new, _set_notify_new, notify=notifyNewChanged)
+
+    def _check_permission(self):
+        if not paths.MAC:
+            return   # Linux desktops don't ask
+
+        def done(problem):
+            try:
+                self._permission.emit(problem)
+            except RuntimeError:
+                pass  # the app is closing
+        platform.request_permission(done)
+
+    @Slot(str)
+    def _take_permission(self, problem):
+        if problem and self._notify_new:
+            self.notifyNew = False
+            self._set_hint(problem)
+
+    def _set_hint(self, hint):
+        if hint != self._notify_hint:
+            self._notify_hint = hint
+            self.notifyHintChanged.emit()
+
+    @Property(str, notify=notifyHintChanged)
+    def notifyHint(self):
+        return self._notify_hint
 
     @Slot(int)
     def notify(self, count):
