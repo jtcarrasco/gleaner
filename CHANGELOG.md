@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Runs on Apple Silicon Macs when built from source: Keychain login, Mac shortcuts, colors and notifications.
+
 ## 0.1.0 (2026-12-31)
 
 First version.

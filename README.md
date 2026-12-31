@@ -87,6 +87,15 @@ To build the Flatpak:
 flatpak-builder --user --install --install-deps-from=flathub --force-clean build-dir flatpak/com.jtcarrasco.Gleaner.yml
 ```
 
+There is an early Mac version, without a download yet. To build `dist/Gleaner.app` on an Apple Silicon Mac with macOS 13 or newer, use Python 3.12 to 3.14 for the environment above, then:
+
+```
+.venv/bin/pip install pyinstaller
+./macos/build.sh
+```
+
+It isn't signed by Apple, so macOS may ask about the Keychain again after each build. Choose Always Allow.
+
 After changing a Python dependency, update the versions in `tools/flatpak-python-deps.py` and run it.
 
 ## Built with AI help
