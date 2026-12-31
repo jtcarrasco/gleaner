@@ -22,7 +22,7 @@ Articles are shown as plain text with one picture. Pages, scripts and embeds nev
 
 ## Install
 
-Gleaner is a Flatpak and needs [Flatpak with Flathub](https://flathub.org/setup) set up. Download `gleaner.flatpak` from the releases page, then:
+Gleaner is a Flatpak and needs [Flatpak with Flathub](https://flathub.org/setup) set up. Download `gleaner.flatpak` from the [releases page](https://github.com/jtcarrasco/gleaner/releases), then:
 
 ```
 flatpak install --user gleaner.flatpak
@@ -88,6 +88,10 @@ flatpak-builder --user --install --install-deps-from=flathub --force-clean build
 ```
 
 After changing a Python dependency, update the versions in `tools/flatpak-python-deps.py` and run it.
+
+## Built with AI help
+
+Most of the code, tests and documentation was written with Claude, Anthropic's AI model, working from my direction. I decided what Gleaner should be and how it should behave, approved each stage, and use it on my own desktop.
 
 ## License
 
