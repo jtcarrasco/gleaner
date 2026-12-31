@@ -24,6 +24,11 @@ build-options:
 
 cleanup-commands:
   - /app/cleanup-BaseApp.sh
+  # Left in the base app but only used to build bindings, for OpenGL from
+  # Python or to play media. About 200 MB.
+  - rm -rf /app/lib/libLLVM* /app/lib/libclang*
+  - rm -rf /app/lib/python3*/site-packages/{shiboken6_generator,OpenGL,PyOpenGL*,pyopengl*}
+  - rm -rf /app/lib/python3*/site-packages/PySide6/Qt/lib/lib{av,sw}*
 
 modules:
   - python-deps.json
