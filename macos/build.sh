@@ -27,5 +27,6 @@ HOME=$home TMPDIR=$home QT_QPA_PLATFORM=offscreen "$app/Contents/MacOS/Gleaner" 
 sleep 5
 kill -0 $pid 2>/dev/null || { cat "$home/errors" >&2; fail "it doesn't start"; }
 kill $pid; wait $pid 2>/dev/null || true
-[ ! -s "$home/errors" ] || { cat "$home/errors" >&2; fail "errors while starting"; }
+# Without a screen Qt has no system font and says how long it looked for one.
+if grep -v "^qt.qpa.fonts: Populating font family aliases" "$home/errors" >&2; then fail "errors while starting"; fi
 echo "$app $version, $(du -sh "$app" | cut -f1 | tr -d ' ')"
