@@ -20,6 +20,7 @@ class FakeDesktop(desktop_module.Desktop):
     def __init__(self):
         super().__init__()
         self.sent = []
+        self.refreshes = 0
 
     def _save(self):
         pass
@@ -28,7 +29,7 @@ class FakeDesktop(desktop_module.Desktop):
         self._set_appearance(scheme, accent)
 
     def refreshAppearance(self):
-        pass
+        self.refreshes += 1
 
     def notify(self, count):
         self.sent.append(count)

@@ -6,6 +6,8 @@ import sys
 import time
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 
 from gleaner import app, desktop, paths
 from gleaner.instance import SingleInstance
@@ -265,3 +267,10 @@ def test_a_second_launch_brings_the_window_back(window):
     w.root.showMinimized()
     app.raise_window(w.root, "")
     assert w.root.property("visible") and not (w.root.windowStates() & w.root.windowState().WindowMinimized)
+
+
+def test_a_theme_change_while_reading_is_noticed(window):
+    w = window()
+    before = w.desktop.refreshes
+    QGuiApplication.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Dark)
+    assert w.desktop.refreshes == before + 1

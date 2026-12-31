@@ -263,3 +263,17 @@ def test_the_settings_page_scrolls_from_the_keyboard(window, fake, press):
     help_top = w.find("keysHelp").property("y")
     assert 0 < y() <= help_top + 40
     assert help_top + 40 - y() < 200   # the list starts near the top of the window
+
+
+def test_enter_presses_the_button_tab_is_on(window, fake, press):
+    w = window(fake)
+    seen = []
+    for _ in range(12):   # Tab to the sidebar's first category
+        press(w, "Tab")
+        seen.append(w.js("window.activeFocusItem.Accessible.name || ''"))
+        if "Cat 0" in seen[-1]:
+            break
+    assert "Cat 0" in seen[-1], seen
+    press(w, "Enter")
+    assert w.reader.property("streamId") == "c0"
+    assert article(w) is None

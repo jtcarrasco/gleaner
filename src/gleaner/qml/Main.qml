@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Templates as T
 
 ApplicationWindow {
   id: window
@@ -27,6 +28,7 @@ ApplicationWindow {
   Binding { target: Theme; property: "scheme"; value: window.desktop.scheme }
   Binding { target: Theme; property: "systemAccent"; value: window.desktop.accent }
   onActiveChanged: if (active) desktop.refreshAppearance()
+  Connections { target: Application.styleHints; function onColorSchemeChanged() { window.desktop.refreshAppearance() } }
 
   Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
 
@@ -47,6 +49,12 @@ ApplicationWindow {
     focus: true
     Keys.onPressed: function(event) {
       if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+      // Qt's buttons only answer to Space.
+      var button = window.activeFocusItem
+      if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && button instanceof T.AbstractButton) {
+        if (!event.isAutoRepeat) button.click()
+        return
+      }
       event.accepted = reader.handleKey(event.key, event.text, event.isAutoRepeat)
     }
 
