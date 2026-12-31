@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.jtcarrasco.Gleaner</id>
+  <name>Gleaner</name>
+  <summary>Read your FreshRSS feeds from the keyboard</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="com.jtcarrasco">
+    <name>Jason Carrasco</name>
+  </developer>
+  <description>
+    <p>Gleaner is a reader for FreshRSS, the feed reader you host yourself. Walk through the day's articles, keep the good ones and clear the rest without leaving the keyboard.</p>
+    <ul>
+      <li>Categories, feeds and unread counts next to your articles, in one window that also fits a narrow screen</li>
+      <li>Mostly the same keys as the FreshRSS website</li>
+      <li>Mark read, star and mark all read, in step with your server</li>
+      <li>Follows your light or dark setting and accent color</li>
+      <li>Optional notification when new articles arrive</li>
+      <li>Your login is kept in the system keyring, never in a file</li>
+    </ul>
+    <p>You need a FreshRSS server with API access turned on.</p>
+    <p>Gleaner is an independent client. Not affiliated with or endorsed by the FreshRSS project.</p>
+  </description>
+  <launchable type="desktop-id">com.jtcarrasco.Gleaner.desktop</launchable>
+  <icon type="stock">com.jtcarrasco.Gleaner</icon>
+  <url type="homepage">https://github.com/jtcarrasco/gleaner</url>
+  <url type="bugtracker">https://github.com/jtcarrasco/gleaner/issues</url>
+  <url type="vcs-browser">https://github.com/jtcarrasco/gleaner</url>
+  <screenshots>
+    <screenshot type="default" environment="gnome">
+      <caption>Feeds, articles and the open article side by side</caption>
+      <image>https://raw.githubusercontent.com/jtcarrasco/gleaner/main/screenshots/light.png</image>
+    </screenshot>
+    <screenshot environment="gnome:dark">
+      <caption>The dark theme</caption>
+      <image>https://raw.githubusercontent.com/jtcarrasco/gleaner/main/screenshots/dark.png</image>
+    </screenshot>
+  </screenshots>
+  <branding>
+    <color type="primary" scheme_preference="light">#f3d999</color>
+    <color type="primary" scheme_preference="dark">#4a3a16</color>
+  </branding>
+  <categories>
+    <category>Network</category>
+    <category>Feed</category>
+    <category>News</category>
+  </categories>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">360</display_length>
+    <internet>always</internet>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-31" type="development">
+      <description>
+        <p>First build.</p>
+      </description>
+    </release>
+  </releases>
+</component>

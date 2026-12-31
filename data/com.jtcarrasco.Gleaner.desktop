@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Gleaner
+GenericName=Feed Reader
+Comment=Read your FreshRSS feeds from the keyboard
+Exec=gleaner
+Icon=com.jtcarrasco.Gleaner
+Terminal=false
+Categories=Network;Feed;News;
+Keywords=rss;atom;feed;news;reader;freshrss;
+StartupNotify=true
+SingleMainWindow=true
