@@ -131,6 +131,50 @@ Flickable {
       Layout.topMargin: 24
       text: "Gleaner is an independent client. Not affiliated with or endorsed by the FreshRSS project."
     }
+    Text {
+      Layout.topMargin: 24
+      text: "Notifications"
+      textFormat: Text.PlainText
+      color: Theme.text
+      font.pixelSize: Theme.heading
+      font.bold: true
+    }
+    Switch {
+      id: notify
+      objectName: "notifySwitch"
+      focusPolicy: Qt.TabFocus
+      text: "Tell me about new articles"
+      font.pixelSize: Theme.body
+      leftPadding: 0
+      checked: root.reader.desktop.notifyNew
+      onToggled: root.reader.desktop.notifyNew = checked
+      indicator: Rectangle {
+        y: (notify.height - height) / 2
+        implicitWidth: 40
+        implicitHeight: 22
+        radius: 11
+        color: notify.checked ? Theme.accent : "transparent"
+        border.width: notify.visualFocus ? 2 : 1
+        border.color: notify.visualFocus ? Theme.text : notify.checked ? Theme.accent : Theme.muted
+        Rectangle {
+          x: notify.checked ? parent.width - width - 4 : 4
+          y: 4
+          width: 14
+          height: 14
+          radius: 7
+          color: notify.checked ? Theme.accentText : Theme.muted
+        }
+      }
+      contentItem: Text {
+        leftPadding: 50
+        text: notify.text
+        textFormat: Text.PlainText
+        font: notify.font
+        color: Theme.text
+        verticalAlignment: Text.AlignVCenter
+      }
+    }
+    Note { text: "Gleaner checks every 5 minutes while it's open, and only tells you when its window is in the background." }
     KeysHelp { id: help; objectName: "keysHelp"; Layout.topMargin: 24; Layout.fillWidth: true }
   }
 }

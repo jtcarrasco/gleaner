@@ -6,6 +6,8 @@ Item {
   visible: false
 
   required property var backend
+  required property var desktop
+  property bool windowActive: true
   property bool wide: true           // all three panes are visible
 
   readonly property string readingList: "user/-/state/com.google/reading-list"
@@ -125,6 +127,8 @@ Item {
     sidebarRows = rows
   }
   function takeOverview(overview) {
+    var fresh = overview.totalUnread - (counts[readingList] === undefined ? overview.totalUnread : counts[readingList])
+    if (fresh > 0 && !windowActive && desktop.notifyNew) desktop.notify(fresh)
     var c = {}, icons = {}
     c[readingList] = overview.totalUnread
     overview.categories.forEach(function(category) {

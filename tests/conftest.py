@@ -10,8 +10,28 @@ from PySide6.QtQml import QQmlExpression, qmlContext  # noqa: E402
 
 from fakes import FakeBackend  # noqa: E402
 from gleaner import app  # noqa: E402
+from gleaner import desktop as desktop_module  # noqa: E402
 from gleaner import bridge as bridge_module  # noqa: E402
 from gleaner.bridge import Backend  # noqa: E402
+
+
+class FakeDesktop(desktop_module.Desktop):
+    """The real settings object without D-Bus or files."""
+    def __init__(self):
+        super().__init__()
+        self.sent = []
+
+    def _save(self):
+        pass
+
+    def set(self, scheme, accent):
+        self._set_appearance(scheme, accent)
+
+    def refreshAppearance(self):
+        pass
+
+    def notify(self, count):
+        self.sent.append(count)
 
 
 class Window:
@@ -19,7 +39,8 @@ class Window:
         self.qtbot, self.fake = qtbot, fake
         self.bridge = Backend(api=fake)
         self.warnings = []
-        self.engine = app.create_engine(self.bridge, on_warnings=self.warnings.extend)
+        self.desktop = FakeDesktop()
+        self.engine = app.create_engine(self.bridge, self.desktop, on_warnings=self.warnings.extend)
         assert self.engine.rootObjects(), self.warnings
         self.root = self.engine.rootObjects()[0]
         self.root.setProperty("width", width)

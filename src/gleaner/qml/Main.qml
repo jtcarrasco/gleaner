@@ -5,6 +5,7 @@ import QtQuick.Layouts
 ApplicationWindow {
   id: window
   required property var backend
+  required property var desktop
   readonly property bool wide: width >= 1000
 
   width: 1280
@@ -12,7 +13,8 @@ ApplicationWindow {
   minimumWidth: 360
   minimumHeight: 420
   visible: true
-  title: "Gleaner"
+  readonly property int unread: reader.counts[reader.readingList] || 0
+  title: unread > 0 ? unread + " unread · Gleaner" : "Gleaner"
   color: Theme.window
   palette {
     window: Theme.window; windowText: Theme.text; base: Theme.pane; text: Theme.text
@@ -20,7 +22,11 @@ ApplicationWindow {
     toolTipBase: Theme.pane; toolTipText: Theme.text; mid: Theme.line; dark: Theme.muted; placeholderText: Theme.muted
   }
 
-  Reader { id: reader; objectName: "reader"; backend: window.backend; wide: window.wide }
+  Reader { id: reader; objectName: "reader"; backend: window.backend; desktop: window.desktop; wide: window.wide; windowActive: window.active }
+
+  Binding { target: Theme; property: "scheme"; value: window.desktop.scheme }
+  Binding { target: Theme; property: "systemAccent"; value: window.desktop.accent }
+  onActiveChanged: if (active) desktop.refreshAppearance()
 
   Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
 

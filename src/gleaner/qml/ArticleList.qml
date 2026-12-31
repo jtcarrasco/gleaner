@@ -141,7 +141,7 @@ ColumnLayout {
             textFormat: Text.PlainText
             maximumLineCount: 1
             elide: Text.ElideRight
-            color: Theme.muted
+            color: row.current ? Theme.text : Theme.muted
             font.pixelSize: Theme.small
           }
         }

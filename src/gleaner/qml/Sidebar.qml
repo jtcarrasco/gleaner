@@ -97,7 +97,7 @@ ListView {
         anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
         text: row.unread > 0 ? row.unread : ""
         textFormat: Text.PlainText
-        color: Theme.muted
+        color: row.current ? Theme.text : Theme.muted
         font.pixelSize: Theme.small
       }
     }

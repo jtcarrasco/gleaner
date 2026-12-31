@@ -12,6 +12,7 @@ dependencies = [
   "PySide6-Essentials>=6.8",
   "keyring>=25",
   "SecretStorage>=3.3",
+  "jeepney>=0.8",
 ]
 
 [project.optional-dependencies]
