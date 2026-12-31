@@ -8,3 +8,5 @@ build-dir/
 .superpowers/
 CLAUDE.md
 .claude/
+repo/
+*.flatpak

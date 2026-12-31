@@ -43,6 +43,6 @@ modules:
       - install -Dm644 LICENSE -t ${FLATPAK_DEST}/share/licenses/${FLATPAK_ID}/
     sources:
       # The public release will point at a tagged commit instead.
-      - type: git
+      - type: dir
         path: ..
-        branch: main
+        skip: [.git, .venv, .flatpak-builder, build-dir, repo]
