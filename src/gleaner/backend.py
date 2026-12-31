@@ -229,11 +229,10 @@ def urlopen(request: Request, timeout: int):
 
 def _reason(exc: URLError) -> str:
     """Why a connection failed, without "[Errno 111]"."""
-    text = getattr(exc.reason, "strerror", None) or str(exc.reason)
-    details = getattr(exc.reason, "args", None)
-    if details and isinstance(details[0], tuple) and details[0]:
-        text = str(details[0][0])  # a Mac's certificate errors come wrapped
-    return text
+    details = getattr(exc.reason, "args", ())
+    if len(details) == 1:
+        return str(details[0])  # str() of a Mac's certificate error adds brackets and quotes
+    return getattr(exc.reason, "strerror", None) or str(exc.reason)
 
 
 def _request(url: str, *, token: str = None, data: dict = None, timeout: int = 15) -> bytes:
