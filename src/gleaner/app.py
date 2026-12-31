@@ -65,6 +65,12 @@ def raise_window(window: QWindow, token: str) -> None:
 
 # ---------------------------------------------------------------- main
 
+def mac_setup(application: QGuiApplication) -> None:
+    # Macs let Tab reach only text fields and lists unless a system setting is
+    # on. Gleaner has to work without a mouse either way.
+    application.styleHints().setTabFocusBehavior(Qt.TabFocusBehavior.TabFocusAllControls)
+
+
 def main() -> int:
     logging.basicConfig(level=logging.WARNING, format="gleaner: %(message)s")
     signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -73,6 +79,8 @@ def main() -> int:
     application.setApplicationName("gleaner")
     application.setApplicationDisplayName("Gleaner")
     application.setDesktopFileName(paths.APP_ID)
+    if paths.MAC:
+        mac_setup(application)
 
     instance = SingleInstance()
     if not instance.claim(token):

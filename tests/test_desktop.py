@@ -3,7 +3,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
@@ -14,11 +16,12 @@ from gleaner.instance import SingleInstance
 
 
 @pytest.fixture(autouse=True)
-def dirs(tmp_path, monkeypatch):
-    for name in ("CONFIG", "STATE"):
-        monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
-    monkeypatch.delenv("FLATPAK_ID", raising=False)
+def runtime(monkeypatch):
+    # Not tmp_path: on a Mac that is already too long for a socket.
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", folder)
+        monkeypatch.delenv("FLATPAK_ID", raising=False)
+        yield Path(folder)
 
 
 # ------------------------------------------------------------ appearance
@@ -217,11 +220,11 @@ def test_a_damaged_window_file_is_ignored(content):
 
 # ------------------------------------------------------------ single instance
 
-def test_the_socket_is_shared_inside_a_flatpak(tmp_path, monkeypatch):
+def test_the_socket_is_shared_inside_a_flatpak(runtime, monkeypatch):
     from gleaner.instance import socket_path
-    assert socket_path() == tmp_path / "com.jtcarrasco.Gleaner.sock"
+    assert socket_path() == runtime / "com.jtcarrasco.Gleaner.sock"
     monkeypatch.setenv("FLATPAK_ID", paths.APP_ID)
-    assert socket_path() == tmp_path / "app" / paths.APP_ID / "com.jtcarrasco.Gleaner.sock"
+    assert socket_path() == runtime / "app" / paths.APP_ID / "com.jtcarrasco.Gleaner.sock"
 
 
 def test_a_second_instance_hands_over(qtbot):
@@ -236,22 +239,22 @@ def test_a_second_instance_hands_over(qtbot):
     second.close()
 
 
-def test_a_socket_left_by_a_crash_does_not_block(tmp_path, qtbot):
+def test_a_socket_left_by_a_crash_does_not_block(runtime, qtbot):
     import socket
     left = socket.socket(socket.AF_UNIX)
-    left.bind(str(tmp_path / "com.jtcarrasco.Gleaner.sock"))
+    left.bind(str(runtime / "com.jtcarrasco.Gleaner.sock"))
     left.close()
     it = SingleInstance()
     assert it.claim("") is True
     it.close()
 
 
-def test_launching_twice_for_real(tmp_path):
+def test_launching_twice_for_real(runtime):
     env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}
     first = subprocess.Popen([sys.executable, "-m", "gleaner"], env=env, stderr=subprocess.PIPE, text=True)
     try:
         deadline = time.monotonic() + 10
-        while not (tmp_path / "com.jtcarrasco.Gleaner.sock").exists():
+        while not (runtime / "com.jtcarrasco.Gleaner.sock").exists():
             assert first.poll() is None and time.monotonic() < deadline
             time.sleep(0.05)
         second = subprocess.run([sys.executable, "-m", "gleaner"], env=env, capture_output=True, text=True, timeout=10)

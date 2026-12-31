@@ -34,7 +34,7 @@ class Desktop(QObject):
 
     @Property(bool, constant=True)
     def mac(self):
-        return sys.platform == "darwin"
+        return paths.MAC
 
     # ---- Appearance
 

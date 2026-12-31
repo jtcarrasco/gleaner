@@ -3,13 +3,14 @@ import QtQuick.Layouts
 
 ColumnLayout {
   id: root
+  property bool mac: false
   readonly property var keys: [
     { key: "j / k", action: "Next / previous article" },
     { key: "h", action: "Next unread article" },
-    { key: "Home / End", action: "First / last article" },
-    { key: "Enter", action: "Open the article" },
+    { key: mac ? "Fn+Left / Right" : "Home / End", action: "First / last article" },
+    { key: mac ? "Return" : "Enter", action: "Open the article" },
     { key: "Space", action: "Open in browser" },
-    { key: "Page Up / Down", action: "Scroll the article" },
+    { key: mac ? "Fn+Up / Down" : "Page Up / Down", action: "Scroll the article" },
     { key: "Esc", action: "Back" },
     { key: "r", action: "Mark read / unread" },
     { key: "f", action: "Star / unstar" },
@@ -18,10 +19,16 @@ ColumnLayout {
     { key: "n / p", action: "Next / previous feed" },
     { key: "o", action: "Show / hide a category's feeds" },
     { key: "q / R", action: "Refresh" },
-    { key: ", / ?", action: "Settings and this list" },
-    { key: "Ctrl+Q", action: "Quit" },
+    { key: ", / ?", action: "Settings and this list" }
+  ].concat(mac ? [
+    { key: "Cmd+,", action: "Settings" },
+    { key: "Cmd+W", action: "Close the window and quit" },
+    { key: "Cmd+Q", action: "Quit" }
+  ] : [
+    { key: "Ctrl+Q", action: "Quit" }
+  ], [
     { key: "Right-click", action: "Mark read / unread in the list" }
-  ]
+  ])
   spacing: 8
 
   Text {

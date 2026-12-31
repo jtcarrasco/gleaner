@@ -4,13 +4,18 @@ import subprocess
 import sys
 import tempfile
 import threading
+from types import SimpleNamespace
 from urllib.error import URLError
 from urllib.request import Request
 
 import keyring.errors
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QPalette
+from PySide6.QtTest import QTest
 
-from gleaner import backend, desktop, instance, paths, secrets
+from fakes import FakeBackend
+from gleaner import app, backend, desktop, desktop_mac, instance, paths, secrets
 from gleaner.errors import FreshRSSError
 
 mac_only = pytest.mark.skipif(sys.platform != "darwin", reason="needs a Mac")
@@ -119,3 +124,85 @@ def test_https_works():
 def test_bad_certificates_are_refused():
     with pytest.raises(URLError, match="(?i)certificate"):
         backend.urlopen(Request("https://self-signed.badssl.com"), timeout=10)
+
+
+# ------------------------------------------------------------ colors, keys, wording
+
+MAC_ACCENTS = ["#007aff", "#a550a7", "#f74f9e", "#ff5257", "#f7821b", "#ffc600", "#62ba46", "#8c8c8c"]
+
+
+@pytest.mark.parametrize("scheme, name", [(Qt.ColorScheme.Dark, "dark"), (Qt.ColorScheme.Light, "light"),
+                                          (Qt.ColorScheme.Unknown, "")])
+def test_mac_colors(monkeypatch, scheme, name):
+    palette = QPalette()
+    palette.setColor(QPalette.ColorRole.Accent, QColor("#f7821b"))
+
+    class App:
+        styleHints = staticmethod(lambda: SimpleNamespace(colorScheme=lambda: scheme))
+        palette = staticmethod(lambda: palette)
+    monkeypatch.setattr(desktop_mac, "QGuiApplication", App)
+    assert desktop_mac.read_appearance() == (name, "#f7821b")
+    assert desktop_mac.ON_MAIN_THREAD is True
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("accent", MAC_ACCENTS)
+def test_text_is_readable_with_every_mac_accent(window, scheme, accent):
+    from test_desktop import contrast
+    w = window()
+    w.desktop.set(scheme, accent)
+    accent, pane, on_accent = w.js("[String(Theme.accent), String(Theme.pane), String(Theme.accentText)]")
+    assert contrast(accent, pane) >= 4.5 and contrast(on_accent, accent) >= 4.5
+
+
+def test_tab_reaches_buttons(qapp):
+    hints = qapp.styleHints()
+    before = hints.tabFocusBehavior()
+    hints.setTabFocusBehavior(Qt.TabFocusBehavior.TabFocusTextControls)
+    try:
+        app.mac_setup(qapp)
+        assert hints.tabFocusBehavior() == Qt.TabFocusBehavior.TabFocusAllControls
+    finally:
+        hints.setTabFocusBehavior(before)
+
+
+def command(w, key):
+    # Qt calls the Mac's Command key "Control".
+    QTest.keyClick(w.root, key, Qt.KeyboardModifier.ControlModifier)
+    w.idle()
+
+
+def test_mac_shortcuts(window, mac):
+    w = window()
+    command(w, Qt.Key.Key_Comma)
+    assert w.reader.property("settingsOpen") is True
+    command(w, Qt.Key.Key_W)
+    assert w.root.property("visible") is False
+
+
+def test_mac_shortcuts_stay_off_on_linux(window):
+    w = window()
+    command(w, Qt.Key.Key_Comma)
+    command(w, Qt.Key.Key_W)
+    assert w.reader.property("settingsOpen") is False and w.root.property("visible") is True
+
+
+def key_names(w):
+    return [k["key"] for k in w.find("keysHelp").property("keys").toVariant()]
+
+
+def test_the_key_list_names_mac_keys(window, mac):
+    names = key_names(window())
+    assert {"Cmd+Q", "Cmd+,", "Cmd+W", "Return", "Fn+Left / Right", "Fn+Up / Down"} <= set(names)
+    assert not {"Ctrl+Q", "Enter", "Home / End", "Page Up / Down"} & set(names)
+
+
+def test_the_key_list_is_unchanged_on_linux(window):
+    assert key_names(window()) == ["j / k", "h", "Home / End", "Enter", "Space", "Page Up / Down", "Esc", "r", "f", "m",
+                                   "u", "n / p", "o", "q / R", ", / ?", "Ctrl+Q", "Right-click"]
+
+
+@pytest.mark.parametrize("on_mac, words", [(True, "kept in your Mac's Keychain"), (False, "kept in your system keyring")])
+def test_setup_names_where_the_login_is_kept(window, monkeypatch, on_mac, words):
+    monkeypatch.setattr(paths, "MAC", on_mac)
+    assert words in window(FakeBackend(configured=False)).find("tokenNote").property("text")

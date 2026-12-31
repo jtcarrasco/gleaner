@@ -31,6 +31,9 @@ ApplicationWindow {
   Connections { target: Application.styleHints; function onColorSchemeChanged() { window.desktop.refreshAppearance() } }
 
   Shortcut { sequences: [StandardKey.Quit]; onActivated: Qt.quit() }
+  // Ctrl is the Command key on a Mac.
+  Shortcut { enabled: window.desktop.mac && window.backend.configured; sequence: "Ctrl+,"; onActivated: reader.settingsOpen = true }
+  Shortcut { enabled: window.desktop.mac; sequence: "Ctrl+W"; onActivated: window.close() }
 
   // Text fields keep their own keys; whatever they and the buttons don't use
   // ends up in `keys`.

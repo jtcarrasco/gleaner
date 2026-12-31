@@ -101,7 +101,11 @@ Flickable {
     Field { id: userField; objectName: "userField"; label: "Username"; text: root.reader.backend.username }
     Label { text: "API password" }
     Field { id: passwordField; objectName: "passwordField"; label: "API password"; echoMode: TextInput.Password }
-    Note { text: "The password isn't saved. The login token it gets is kept in your system keyring." }
+    Note {
+      objectName: "tokenNote"
+      text: "The password isn't saved. The login token it gets is kept in your "
+        + (root.reader.desktop.mac ? "Mac's Keychain." : "system keyring.")
+    }
     Text {
       objectName: "setupError"
       Layout.fillWidth: true
@@ -180,6 +184,6 @@ Flickable {
       }
     }
     Note { text: "Gleaner checks every 5 minutes while it's open, and only tells you when its window is in the background." }
-    KeysHelp { id: help; objectName: "keysHelp"; Layout.topMargin: 24; Layout.fillWidth: true }
+    KeysHelp { id: help; mac: root.reader.desktop.mac; objectName: "keysHelp"; Layout.topMargin: 24; Layout.fillWidth: true }
   }
 }
