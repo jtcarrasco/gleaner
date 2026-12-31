@@ -206,7 +206,7 @@ def test_a_desktop_without_notifications_is_fine(qtbot, monkeypatch):
 
 def test_window_size_is_remembered():
     assert app.load_window() == {}
-    app.save_window(1100, 700, False)
+    app.save_window(1100, 700, False, (0, 0))
     assert app.load_window() == {"width": 1100, "height": 700, "maximized": False}
 
 
@@ -217,6 +217,11 @@ def test_a_damaged_window_file_is_ignored(content):
     path.parent.mkdir(parents=True)
     path.write_text(content)
     assert app.load_window() == {}
+
+
+def test_linux_leaves_the_position_to_the_window_manager():
+    app.save_window(1100, 700, False, (40, 60))
+    assert app.load_window() == {"width": 1100, "height": 700, "maximized": False}
 
 
 # ------------------------------------------------------------ single instance

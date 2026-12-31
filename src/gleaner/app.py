@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 from PySide6 import QtQuick  # noqa: F401  (makes the root object a QQuickWindow)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtQml import QQmlApplicationEngine
 
@@ -20,11 +20,11 @@ QML_DIR = Path(__file__).parent / "qml"
 log = logging.getLogger(__name__)
 
 
-def create_engine(backend: Backend, desktop: Desktop, on_warnings=None, size=None) -> QQmlApplicationEngine:
+def create_engine(backend: Backend, desktop: Desktop, on_warnings=None, geometry=None) -> QQmlApplicationEngine:
     engine = QQmlApplicationEngine()
     if on_warnings:
         engine.warnings.connect(lambda warnings: on_warnings([w.toString() for w in warnings]))
-    engine.setInitialProperties({"backend": backend, "desktop": desktop, **(size or {})})
+    engine.setInitialProperties({"backend": backend, "desktop": desktop, **(geometry or {})})
     engine.load(QML_DIR / "Main.qml")
     return engine
 
@@ -35,8 +35,17 @@ def _window_path() -> Path:
     return paths.state_dir() / "window.json"
 
 
-def load_window() -> dict:
-    """{"width", "height", "maximized"} from last time, or {}."""
+def _title_bar_shows(x: int, y: int, width: int, screens: list[QRect]) -> bool:
+    """Is there enough of the title bar on a screen to grab? A display may be
+    gone since last time."""
+    title_bar = QRect(x, y - 28, width, 28)
+    visible = [screen.intersected(title_bar) for screen in screens]
+    return any(part.width() >= 100 and part.height() >= 14 for part in visible)
+
+
+def load_window(screens: list[QRect] = ()) -> dict:
+    """{"width", "height", "maximized"} from last time, or {}. On a Mac also
+    "x" and "y", if that is still on one of the screens."""
     try:
         saved = json.loads(_window_path().read_text(encoding="utf-8"))
         width, height = saved["width"], saved["height"]
@@ -44,14 +53,22 @@ def load_window() -> dict:
         return {}
     if not all(type(n) is int and 300 <= n <= 20000 for n in (width, height)):
         return {}
-    return {"width": width, "height": height, "maximized": saved.get("maximized") is True}
+    window = {"width": width, "height": height, "maximized": saved.get("maximized") is True}
+    x, y = saved.get("x"), saved.get("y")
+    if (paths.MAC and all(type(n) is int and abs(n) <= 100000 for n in (x, y))
+            and _title_bar_shows(x, y, width, screens)):
+        window.update(x=x, y=y)
+    return window
 
 
-def save_window(width: int, height: int, maximized: bool) -> None:
+def save_window(width: int, height: int, maximized: bool, position: tuple[int, int]) -> None:
+    window = {"width": width, "height": height, "maximized": maximized}
+    if paths.MAC:  # on Linux the window manager places windows, and Wayland doesn't tell where
+        window.update(x=position[0], y=position[1])
     try:
-        save_json_atomic(_window_path(), {"width": width, "height": height, "maximized": maximized})
+        save_json_atomic(_window_path(), window)
     except OSError as exc:
-        log.warning("couldn't save the window size: %s", exc)
+        log.warning("couldn't save the window: %s", exc)
 
 
 def raise_window(window: QWindow, token: str) -> None:
@@ -88,23 +105,22 @@ def main() -> int:
 
     backend, desktop = Backend(), Desktop()
     desktop.refreshAppearance()
-    saved = load_window()
+    saved = load_window([screen.availableGeometry() for screen in application.screens()])
     maximized = saved.pop("maximized", False)
-    engine = create_engine(backend, desktop, size=saved)
+    engine = create_engine(backend, desktop, geometry=saved)
     if not engine.rootObjects():
         return 1
     window = engine.rootObjects()[0]
+    normal = {"width": window.width(), "height": window.height(), "position": (window.x(), window.y())}
     if maximized:
         window.showMaximized()
     instance.activated.connect(lambda token: raise_window(window, token))
 
-    normal = {"width": window.width(), "height": window.height()}
-
-    def remember_size():
+    def remember_geometry():
         if window.visibility() == QWindow.Visibility.Windowed:
-            normal.update(width=window.width(), height=window.height())
-    window.widthChanged.connect(remember_size)
-    window.heightChanged.connect(remember_size)
+            normal.update(width=window.width(), height=window.height(), position=(window.x(), window.y()))
+    for changed in (window.widthChanged, window.heightChanged, window.xChanged, window.yChanged):
+        changed.connect(remember_geometry)
     state = {"maximized": maximized}
 
     def remember_state(visibility):
@@ -113,7 +129,7 @@ def main() -> int:
     window.visibilityChanged.connect(remember_state)
 
     status = application.exec()
-    save_window(normal["width"], normal["height"], state["maximized"])
+    save_window(normal["width"], normal["height"], state["maximized"], normal["position"])
     instance.close()
     backend.shutdown()
     if paths.MAC:

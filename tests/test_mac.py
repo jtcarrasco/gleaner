@@ -13,7 +13,7 @@ from urllib.request import Request
 
 import keyring.errors
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
 
@@ -473,3 +473,68 @@ raise SystemExit(app.main())
     result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=9)
     assert result.returncode == 0 and result.stdout == "asked\n", result.stderr
     assert (tmp_path / "Library/Application Support/com.jtcarrasco.Gleaner/window.json").exists()
+
+
+# ------------------------------------------------------------ window position
+
+SCREEN = QRect(0, 25, 1470, 900)
+SECOND = QRect(-1920, 0, 1920, 1080)
+
+
+@pytest.mark.parametrize("position, screens, kept", [
+    ((40, 60), [SCREEN], True),
+    ((1300, 800), [SCREEN], True),           # partly outside, but easy to grab
+    ((-1500, 200), [SCREEN, SECOND], True),
+    ((-1500, 200), [SCREEN], False),         # that display is gone
+    ((1440, 200), [SCREEN], False),          # only a sliver left
+    ((40, 2000), [SCREEN], False),
+    ((40, -300), [SCREEN], False),           # the title bar is out of reach
+])
+def test_a_position_is_used_only_where_the_title_bar_shows(monkeypatch, position, screens, kept):
+    monkeypatch.setattr(paths, "MAC", True)
+    app.save_window(1100, 700, False, position)
+    saved = app.load_window(screens)
+    assert (saved.get("x"), saved.get("y")) == (position if kept else (None, None))
+    assert (saved["width"], saved["height"]) == (1100, 700)
+
+
+@pytest.mark.parametrize("position", ['"x": 40', '"x": "left", "y": 60', '"x": true, "y": 60', '"x": 1e99, "y": 60',
+                                      '"x": 99999999999999, "y": 60'])
+def test_a_damaged_position_keeps_the_size(monkeypatch, position):
+    monkeypatch.setattr(paths, "MAC", True)
+    path = paths.state_dir() / "window.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"width": 1100, "height": 700, %s}' % position)
+    assert app.load_window([SCREEN]) == {"width": 1100, "height": 700, "maximized": False}
+
+
+def test_the_window_reopens_where_it_was(tmp_path):
+    code = """
+import sys
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QGuiApplication
+from gleaner import app, paths
+paths.MAC = True
+class Quick(QGuiApplication):
+    def exec(self):
+        window = self.topLevelWindows()[0]
+        print(window.x(), window.y(), flush=True)
+        if len(sys.argv) > 1:
+            window.setPosition(int(sys.argv[1]), int(sys.argv[2]))
+        QTimer.singleShot(200, self.quit)
+        return super().exec()
+app.QGuiApplication = Quick
+raise SystemExit(app.main())
+"""
+    env = {**os.environ, "HOME": str(tmp_path), "QT_QPA_PLATFORM": "offscreen",
+           "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}
+
+    def launch(*move):
+        with tempfile.TemporaryDirectory(dir="/tmp") as folder:   # short enough for a socket
+            result = subprocess.run([sys.executable, "-c", code, *move], capture_output=True, text=True, timeout=9,
+                                    env={**env, "TMPDIR": folder})
+        assert result.returncode == 0, result.stderr
+        return result.stdout.split()
+    launch("123", "145")
+    assert launch() == ["123", "145"]
+    assert launch() == ["123", "145"]   # and it doesn't creep
