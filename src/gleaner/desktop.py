@@ -63,8 +63,8 @@ class Desktop(QObject):
                 self._read.emit(*platform.read_appearance())
             except RuntimeError:
                 pass  # the app is closing
-        if self._notify_new:
-            self._check_permission()   # it can be taken back in System Settings
+        if self._notify_new and paths.MAC:
+            self._permission_from(platform.check_permission)   # it can be taken back in System Settings
         if platform.ON_MAIN_THREAD:
             task()
         else:
@@ -96,28 +96,31 @@ class Desktop(QObject):
             self._notify_new = value
             self._save()
             self.notifyNewChanged.emit()
-            if value:
-                self._set_hint("")
-                self._check_permission()
+            self._set_hint("")
+            if value and paths.MAC:
+                self._set_hint(platform.WAITING)
+                self._permission_from(platform.request_permission)
 
     notifyNew = Property(bool, _get_notify_new, _set_notify_new, notify=notifyNewChanged)
 
-    def _check_permission(self):
-        if not paths.MAC:
-            return   # Linux desktops don't ask
-
+    def _permission_from(self, source):
         def done(problem):
             try:
                 self._permission.emit(problem)
             except RuntimeError:
                 pass  # the app is closing
-        platform.request_permission(done)
+        source(done)
 
     @Slot(str)
     def _take_permission(self, problem):
-        if problem and self._notify_new:
-            self.notifyNew = False
-            self._set_hint(problem)
+        if not self._notify_new:
+            return
+        self._set_hint(problem)
+        if problem and problem != platform.WAITING:
+            # Off for now, but not saved: the choice was the user's, and
+            # another copy of the app may be allowed.
+            self._notify_new = False
+            self.notifyNewChanged.emit()
 
     def _set_hint(self, hint):
         if hint != self._notify_hint:

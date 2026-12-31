@@ -1,6 +1,7 @@
 """How Gleaner behaves on a Mac. Most of it is checked on Linux too; what
 needs the real system is marked mac_only."""
 import http.server
+import os
 import ssl
 import subprocess
 import sys
@@ -64,6 +65,7 @@ def test_mac_folders(mac):
 def test_the_socket_path_is_short_enough(mac, monkeypatch):
     monkeypatch.setenv("HOME", "/Users/" + "x" * 40)
     monkeypatch.setattr(tempfile, "tempdir", "/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/T")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/a/shell/setting/the/dock/does/not/have")
     path = instance.socket_path()
     assert str(path).startswith("/var/folders/") and len(str(path).encode()) <= 103
 
@@ -136,6 +138,7 @@ def test_bad_certificates_are_refused(tmp_path):
         with pytest.raises(URLError) as caught:
             backend.urlopen(Request(f"https://localhost:{server.server_port}"), timeout=10)
         assert isinstance(caught.value.reason, ssl.SSLCertVerificationError)
+        assert "certificate" in backend._reason(caught.value) and "(" not in backend._reason(caught.value)
     finally:
         server.shutdown()
         server.server_close()
@@ -226,16 +229,28 @@ def test_setup_names_where_the_login_is_kept(window, monkeypatch, on_mac, words)
 # ------------------------------------------------------------ notifications
 
 class Center:
-    """Stands in for UNUserNotificationCenter."""
-    def __init__(self, allowed=True):
-        self.allowed, self.asked, self.sent = allowed, 0, []
+    """Stands in for UNUserNotificationCenter. status: 0 not asked or not
+    answered, 1 refused, 2 allowed; answer None: the user ignores the prompt."""
+    def __init__(self):
+        self.answer, self.status, self.error, self.asked, self.sent = True, 0, None, 0, []
 
     def requestAuthorizationWithOptions_completionHandler_(self, options, done):
         self.asked += 1
-        threading.Thread(target=done, args=(self.allowed, None)).start()   # macOS answers on its own thread
+        if self.answer is not None:
+            self.status = 2 if self.answer else 1
+            threading.Thread(target=done, args=(self.answer, self.error)).start()   # macOS answers on its own thread
+
+    def getNotificationSettingsWithCompletionHandler_(self, done):
+        settings = SimpleNamespace(authorizationStatus=lambda: self.status)
+        threading.Thread(target=done, args=(settings,)).start()
 
     def addNotificationRequest_withCompletionHandler_(self, request, done):
         self.sent.append(request)
+        done(self.error)
+
+
+def ns_error(domain, code):
+    return SimpleNamespace(domain=lambda: domain, code=lambda: code)
 
 
 class Content:
@@ -272,15 +287,38 @@ def test_permission_is_asked_for_only_when_turned_on(qtbot, center):
     it.notifyNew = True
     qtbot.wait(50)
     assert center.asked == 1 and it.notifyNew is True and it.notifyHint == ""
+    center.status = 0                      # macOS forgot the answer
+    again = desktop.Desktop()              # saved as on
+    again.refreshAppearance()
+    qtbot.waitUntil(lambda: again.notifyHint == desktop_mac.WAITING)
+    assert center.asked == 1 and again.notifyNew is True
 
 
-def test_refused_permission_turns_the_switch_off_and_says_why(qtbot, center):
-    center.allowed = False
+def test_an_ignored_prompt_is_explained_and_asked_once(qtbot, center):
+    center.answer = None
+    it = desktop.Desktop()
+    it.notifyNew = True
+    assert it.notifyHint == desktop_mac.WAITING
+    for _ in range(3):
+        it.refreshAppearance()
+        qtbot.wait(20)
+    assert center.asked == 1 and it.notifyNew is True and it.notifyHint == desktop_mac.WAITING
+    center.status = 2                      # allowed after all
+    it.refreshAppearance()
+    qtbot.waitUntil(lambda: it.notifyHint == "")
+
+
+@pytest.mark.parametrize("error, hint", [
+    (None, "Notifications are off for Gleaner in System Settings."),
+    (ns_error("UNErrorDomain", 1), "Notifications are off for Gleaner in System Settings."),
+    (ns_error("Other", 7), "macOS couldn't turn on notifications for Gleaner.")])
+def test_refused_permission_turns_the_switch_off_and_says_why(qtbot, center, error, hint):
+    center.answer, center.error = False, error
     it = desktop.Desktop()
     it.notifyNew = True
     qtbot.waitUntil(lambda: it.notifyNew is False)
-    assert it.notifyHint == "Notifications are off for Gleaner in System Settings."
-    center.allowed = True
+    assert it.notifyHint == hint
+    center.answer, center.error = True, None
     it.notifyNew = True
     qtbot.wait(50)
     assert it.notifyNew is True and it.notifyHint == ""
@@ -290,10 +328,16 @@ def test_permission_taken_back_later_is_noticed(qtbot, center):
     it = desktop.Desktop()
     it.notifyNew = True
     qtbot.wait(50)
-    center.allowed = False
+    center.status = 1
     it.refreshAppearance()    # what coming back to the window does
     qtbot.waitUntil(lambda: it.notifyNew is False)
-    assert it.notifyHint != ""
+    assert it.notifyHint == "Notifications are off for Gleaner in System Settings."
+
+
+def test_a_failed_notification_is_logged(qtbot, center, caplog):
+    center.error = ns_error("UNErrorDomain", 1)
+    desktop.Desktop().notify(1)
+    qtbot.waitUntil(lambda: "UNErrorDomain 1" in caplog.text)
 
 
 def test_mac_notifications_replace_each_other(qtbot, center):
@@ -313,6 +357,8 @@ def test_nothing_is_sent_outside_the_app_bundle(qtbot, center):
     qtbot.waitUntil(lambda: it.notifyNew is False)
     assert center.sent == [] and center.asked == 0
     assert it.notifyHint == "Notifications only work in the installed app."
+    # The installed app shares the settings, and there it does work.
+    assert desktop.Desktop().notifyNew is True
 
 
 def test_setup_shows_the_hint(window):
@@ -322,3 +368,108 @@ def test_setup_shows_the_hint(window):
     w.desktop._set_hint("Notifications are off for Gleaner in System Settings.")
     w.idle()
     assert w.shown("notifyHint")
+
+
+# ------------------------------------------------------------ Keychain prompts
+
+class CountingKeychain:
+    def __init__(self, token="tok"):
+        self.token, self.reads = token, 0
+
+    def get_password(self, *args):
+        self.reads += 1
+        if self.token is None:
+            raise keyring.errors.KeyringLocked("denied")
+        return self.token
+
+    def set_password(self, service, account, value):
+        self.token = value
+
+    def delete_password(self, *args):
+        self.token = ""
+
+
+@pytest.fixture
+def keychain(mac, monkeypatch):
+    keychain = CountingKeychain()
+    monkeypatch.setattr(secrets, "_keyring", lambda: keychain)
+    backend.save_json_atomic(paths.config_dir() / "config.json", {"baseUrl": "https://rss", "username": "jason"})
+    return keychain
+
+
+def test_the_keychain_is_read_once(keychain):
+    for _ in range(3):
+        assert backend.load_session() == ("https://rss", "tok")
+    assert keychain.reads == 1
+    secrets.store_token("new")
+    assert backend.load_session() == ("https://rss", "new")
+    secrets.clear_token()
+    with pytest.raises(FreshRSSError, match="not connected"):
+        backend.load_session()
+
+
+def test_a_refusal_is_not_asked_again_until_the_user_refreshes(keychain):
+    keychain.token = None
+    for _ in range(3):
+        with pytest.raises(FreshRSSError, match="Keychain"):
+            backend.load_session()
+    assert keychain.reads == 1
+    keychain.token = "tok"
+    backend.retry_login()
+    assert backend.load_session() == ("https://rss", "tok")
+
+
+def test_linux_reads_the_keyring_every_time(keychain, monkeypatch):
+    monkeypatch.setattr(paths, "MAC", False)
+    for _ in range(3):
+        secrets.load_token()
+    assert keychain.reads == 3
+
+
+def test_refresh_retries_the_login_but_the_timer_does_not(window):
+    w = window()
+    w.bridge.refresh()     # the timer
+    w.idle()
+    assert w.fake.named("retry_login") == []
+    w.reader.refresh()
+    w.idle()
+    assert w.fake.named("retry_login") == [()]
+
+
+def test_the_timer_waits_for_an_open_prompt(window, monkeypatch):
+    for on_mac, refreshes in ((True, 1), (False, 2)):
+        monkeypatch.setattr(paths, "MAC", on_mac)
+        w = window()
+        w.fake.calls.clear()
+        gate = w.fake.gates["overview"] = threading.Event()
+        w.bridge.refresh()
+        w.js("reader.timedRefresh()")
+        gate.set()
+        w.idle()
+        assert len(w.fake.named("overview")) == refreshes
+
+
+def test_quitting_does_not_wait_for_a_prompt(tmp_path):
+    code = """
+import time
+from PySide6.QtCore import QTimer
+from gleaner import app, backend, paths, secrets
+paths.MAC = True
+class Blocked:
+    def get_password(self, *args):
+        print("asked", flush=True)
+        time.sleep(30)
+secrets._keyring = Blocked
+backend.save_json_atomic(paths.config_dir() / "config.json", {"baseUrl": "http://127.0.0.1:9", "username": "x"})
+class Quick(app.QGuiApplication):
+    def exec(self):
+        QTimer.singleShot(1000, self.quit)
+        return super().exec()
+app.QGuiApplication = Quick
+raise SystemExit(app.main())
+"""
+    env = {**os.environ, "HOME": str(tmp_path), "TMPDIR": str(tmp_path), "QT_QPA_PLATFORM": "offscreen",
+           "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}
+    result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=9)
+    assert result.returncode == 0 and result.stdout == "asked\n", result.stderr
+    assert (tmp_path / "Library/Application Support/com.jtcarrasco.Gleaner/window.json").exists()

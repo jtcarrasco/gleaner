@@ -10,6 +10,17 @@ from gleaner.paths import APP_ID
 
 _ACCOUNT = "token"
 
+# A Mac may ask the user each time the Keychain is read, so there it's read
+# once, and a refusal stands until the user tries again. backend.py's session
+# lock keeps two loads from asking at the same time.
+_known = None
+_refused = False
+
+
+def forget_refusal() -> None:
+    global _refused
+    _refused = False
+
 
 def _keyring():
     if paths.MAC:
@@ -23,20 +34,35 @@ def _keyring():
 # depending on what is missing, so each call treats any of them the same.
 
 def store_token(token: str) -> None:
+    global _known, _refused
+    _known, _refused = None, False
     try:
         _keyring().set_password(APP_ID, _ACCOUNT, token)
+        if paths.MAC:
+            _known = token
     except Exception as exc:
         raise FreshRSSError(errors.KEYCHAIN_SAVE_MESSAGE if paths.MAC else errors.NO_KEYRING_MESSAGE) from exc
 
 
 def load_token() -> str | None:
+    global _known, _refused
+    if _known:
+        return _known
+    if _refused:
+        raise FreshRSSError(errors.KEYCHAIN_READ_MESSAGE)
     try:
-        return _keyring().get_password(APP_ID, _ACCOUNT) or None
+        token = _keyring().get_password(APP_ID, _ACCOUNT) or None
+        if paths.MAC:
+            _known = token
+        return token
     except Exception as exc:
+        _refused = paths.MAC
         raise FreshRSSError(errors.KEYCHAIN_READ_MESSAGE if paths.MAC else errors.KEYRING_READ_MESSAGE) from exc
 
 
 def clear_token() -> None:
+    global _known, _refused
+    _known, _refused = None, False
     try:
         keyring = _keyring()
         try:

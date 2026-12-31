@@ -48,6 +48,9 @@ class FakeBackend:
             raise FreshRSSError("not connected")
         return "https://rss", "tok"
 
+    def retry_login(self):
+        self._call("retry_login")
+
     def connect(self, url, user, password):
         self._call("connect", url, user, password)
         self.config = {"baseUrl": url, "username": user}

@@ -10,11 +10,11 @@ from gleaner import paths
 
 
 def socket_path() -> Path:
-    runtime = os.environ.get("XDG_RUNTIME_DIR")
-    if not runtime and paths.MAC:
+    if paths.MAC:
         # Private to the user, and short: a socket's path may only be 103
         # characters, which a long username would pass in the settings folder.
         return Path(tempfile.gettempdir(), f"{paths.APP_ID}.sock")
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
     if not runtime:
         return paths.state_dir() / f"{paths.APP_ID}.sock"
     flatpak = os.environ.get("FLATPAK_ID")

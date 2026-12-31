@@ -30,6 +30,8 @@ def nothing_real(tmp_path, monkeypatch):
         raise RuntimeError("a test reached for the real keyring")
     monkeypatch.setattr(secrets, "real_keyring", secrets._keyring, raising=False)
     monkeypatch.setattr(secrets, "_keyring", no_keyring)
+    monkeypatch.setattr(secrets, "_known", None)
+    monkeypatch.setattr(secrets, "_refused", False)
 
 
 class FakeDesktop(desktop_module.Desktop):

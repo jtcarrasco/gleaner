@@ -187,7 +187,7 @@ Flickable {
       objectName: "notifyHint"
       visible: text !== ""
       text: root.reader.desktop.notifyHint
-      color: Theme.danger
+      color: root.reader.desktop.notifyNew ? Theme.muted : Theme.danger
       Accessible.role: Accessible.AlertMessage
       Accessible.name: text
     }

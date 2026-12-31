@@ -116,5 +116,9 @@ def main() -> int:
     save_window(normal["width"], normal["height"], state["maximized"])
     instance.close()
     backend.shutdown()
+    if paths.MAC:
+        # Python would wait here for a load that waits for the Keychain prompt.
+        logging.shutdown()
+        os._exit(status)
     del window, engine  # the views go before the objects they use
     return status

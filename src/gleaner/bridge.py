@@ -170,6 +170,10 @@ class Backend(QObject):
     # ------------------------------------------------------------ loading
 
     @Slot()
+    def retryLogin(self):
+        self._api.retry_login()
+
+    @Slot()
     def refresh(self):
         requested = _now()
 

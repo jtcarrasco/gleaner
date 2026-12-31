@@ -20,6 +20,7 @@ def runtime(monkeypatch):
     # Not tmp_path: on a Mac that is already too long for a socket.
     with tempfile.TemporaryDirectory(dir="/tmp") as folder:
         monkeypatch.setenv("XDG_RUNTIME_DIR", folder)
+        monkeypatch.setenv("TMPDIR", folder)   # what a Mac uses instead
         monkeypatch.delenv("FLATPAK_ID", raising=False)
         yield Path(folder)
 

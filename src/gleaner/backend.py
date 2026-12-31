@@ -229,7 +229,11 @@ def urlopen(request: Request, timeout: int):
 
 def _reason(exc: URLError) -> str:
     """Why a connection failed, without "[Errno 111]"."""
-    return getattr(exc.reason, "strerror", None) or str(exc.reason)
+    text = getattr(exc.reason, "strerror", None) or str(exc.reason)
+    details = getattr(exc.reason, "args", None)
+    if details and isinstance(details[0], tuple) and details[0]:
+        text = str(details[0][0])  # a Mac's certificate errors come wrapped
+    return text
 
 
 def _request(url: str, *, token: str = None, data: dict = None, timeout: int = 15) -> bytes:
@@ -443,6 +447,11 @@ def load_session() -> tuple[str, str]:
     if not token:
         raise FreshRSSError("not connected: enter the server address and API password")
     return base_url, token
+
+
+def retry_login() -> None:
+    """The user asked again, so the Keychain may be asked again too."""
+    secrets.forget_refusal()
 
 
 def connect(base_url: str, username: str, api_password: str) -> dict:

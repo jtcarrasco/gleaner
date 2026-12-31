@@ -172,8 +172,13 @@ Item {
   function loadMore() { loadItems(true) }
   function refresh() {
     clearError()
+    backend.retryLogin()
     backend.refresh()
     loadItems(false)
+  }
+  function timedRefresh() {
+    // On a Mac a load can be waiting for the user to answer the Keychain.
+    if (!desktop.mac || !backend.busy) backend.refresh()
   }
   function filterUnread(on) {
     if (unreadOnly === on) return
@@ -375,7 +380,7 @@ Item {
     interval: 5 * 60 * 1000
     running: root.backend.configured
     repeat: true
-    onTriggered: root.backend.refresh()
+    onTriggered: root.timedRefresh()
   }
   Timer {
     id: confirmTimer

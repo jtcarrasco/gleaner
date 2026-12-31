@@ -255,3 +255,9 @@ def test_a_refused_connection_has_no_error_number():
     with patch.object(fb, "urlopen", side_effect=URLError("no host given")):
         with pytest.raises(fb.FreshRSSError, match="no host given"):
             fb._request("http://rss/x")
+
+
+def test_a_certificate_error_reads_like_a_sentence():
+    import ssl
+    error = URLError(ssl.SSLCertVerificationError(("\u201crss.lan\u201d certificate is not trusted",)))   # truststore's shape
+    assert fb._reason(error) == "\u201crss.lan\u201d certificate is not trusted"
